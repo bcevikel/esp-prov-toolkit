@@ -37,5 +37,36 @@ target 'EspProvToolkitExample' do
         end
       end
     end
+
+    # The fmt headers are also compiled as C++20 inside other modules (NitroModules' Swift/C++
+    # interop with Xcode 26.5), where the same consteval error appears; turn consteval off there too.
+    fmt_base = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')
+    if File.exist?(fmt_base)
+      source = File.read(fmt_base)
+      marker = '// Detect consteval, C++20 constexpr extensions and std::is_constant_evaluated.'
+      patched = "#{marker}\n#if 1 // patched in Podfile: consteval breaks with Apple Clang 21\n#  define FMT_USE_CONSTEVAL 0\n#elif 0"
+      if source.include?(marker) && !source.include?('patched in Podfile')
+        source = source.sub("#{marker}\n#if !defined(__cpp_lib_is_constant_evaluated)", patched)
+        File.chmod(0644, fmt_base)
+        File.write(fmt_base, source)
+      end
+    end
+
+    # glog's logging.h includes log_severity.h inside `namespace google`, which explicit module
+    # builds (Xcode 26) reject; make the headers glog includes inside its namespace textual.
+    glog_modulemap = File.join(installer.sandbox.root, 'Target Support Files', 'glog', 'glog.modulemap')
+    glog_headers = File.join(installer.sandbox.root, 'Headers', 'Public', 'glog', 'glog')
+    if File.exist?(glog_modulemap)
+      File.write(glog_modulemap, <<~MODULEMAP)
+        module glog {
+          header "#{glog_headers}/logging.h"
+          header "#{glog_headers}/raw_logging.h"
+          header "#{glog_headers}/stl_logging.h"
+          textual header "#{glog_headers}/log_severity.h"
+          textual header "#{glog_headers}/vlog_is_on.h"
+          export *
+        }
+      MODULEMAP
+    end
   end
 end
