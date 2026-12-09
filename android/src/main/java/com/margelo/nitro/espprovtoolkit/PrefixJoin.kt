@@ -1,0 +1,246 @@
+package com.margelo.nitro.espprovtoolkit
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
+import android.net.wifi.WifiNetworkSpecifier
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PatternMatcher
+import android.util.Log
+import androidx.annotation.RequiresApi
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+/**
+ * Joins the device's open access point by name prefix (one system dialog for any matching
+ * network) and holds that network until [leave]. While held, the whole process is bound to it,
+ * so the SDK's HTTP transport (which uses the process default network) talks to the device.
+ * It reports what Android answered and decides nothing: no retries, no timeouts.
+ */
+@SuppressLint("MissingPermission")
+object PrefixJoin {
+  private const val TAG = "PrefixJoin"
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private val lock = Any()
+
+  // Guarded by lock. callback is non-null from the request until leave, unavailable or lost.
+  private var callback: ConnectivityManager.NetworkCallback? = null
+  private var heldNetwork: Network? = null
+  private var pending: ((PTJoinCallResult) -> Unit)? = null
+
+  private fun connectivity(ctx: Context) =
+    ctx.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
+  private fun wifi(ctx: Context) =
+    ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+
+  private fun answer(status: PTJoinStatus, name: String? = null) =
+    PTJoinCallResult(true, PTJoinResult(status, name, null), null)
+
+  // Android reports quoted names, and "<unknown ssid>" when it won't say (no location permission).
+  private fun cleanSsid(raw: String?): String? {
+    if (raw == null || raw == WifiManager.UNKNOWN_SSID) return null
+    return raw.removeSurrounding("\"")
+  }
+
+  private fun ssidFromConnectionInfo(ctx: Context): String? =
+    runCatching { cleanSsid(wifi(ctx).connectionInfo?.ssid) }.getOrNull()
+
+  fun isSupported(ctx: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+    // Phones that keep their internet Wi-Fi beside a local-only one would let the SDK's own
+    // Wi-Fi callback rebind the process to the internet Wi-Fi; single-radio phones only.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+      wifi(ctx).isStaConcurrencyForLocalOnlyConnectionsSupported) {
+      return false
+    }
+    return true
+  }
+
+  suspend fun join(ctx: Context, prefix: String): PTJoinCallResult {
+    // A new join first ends the previous one; a pending one resolves LEFT.
+    leave(ctx, prefix)
+    return suspendCancellableCoroutine { cont ->
+      start(ctx, prefix) { result ->
+        if (cont.isActive) cont.resume(result)
+      }
+    }
+  }
+
+  private fun start(ctx: Context, prefix: String, done: (PTJoinCallResult) -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      Log.d(TAG, "join refused: API ${Build.VERSION.SDK_INT} < 29")
+      done(PTJoinCallResult(false, null, PTExtendedError.JOIN_NOT_SUPPORTED.toDouble()))
+      return
+    }
+    val cm = connectivity(ctx)
+    val cb = makeCallback(ctx)
+    synchronized(lock) {
+      callback = cb
+      pending = done
+      heldNetwork = null
+    }
+    Log.d(TAG, "join prefix=$prefix sdk=${Build.VERSION.SDK_INT}: requestNetwork")
+    try {
+      val specifier = WifiNetworkSpecifier.Builder()
+        .setSsidPattern(PatternMatcher(prefix, PatternMatcher.PATTERN_PREFIX))
+        .build()
+      // The device's network has no internet; without removing INTERNET it would never match.
+      val request = NetworkRequest.Builder()
+        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        .setNetworkSpecifier(specifier)
+        .build()
+      cm.requestNetwork(request, cb, mainHandler)
+    } catch (e: Exception) {
+      // The system refused the request itself (e.g. too many requests, missing permission).
+      Log.e(TAG, "requestNetwork threw: $e")
+      val p = synchronized(lock) {
+        if (callback === cb) {
+          callback = null
+          val p = pending
+          pending = null
+          p
+        } else null
+      }
+      runCatching { cm.unregisterNetworkCallback(cb) }
+      val error = if (e is SecurityException) PTExtendedError.ESP_INSUFFICIENT_PERMISSIONS
+        else PTExtendedError.JOIN_FAILED
+      p?.invoke(PTJoinCallResult(false, null, error.toDouble()))
+    }
+  }
+
+  private fun makeCallback(ctx: Context): ConnectivityManager.NetworkCallback =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      // Without this flag Android 12+ hides the network name in onCapabilitiesChanged.
+      JoinCallback(ctx, ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO)
+    } else {
+      JoinCallback(ctx)
+    }
+
+  private class JoinCallback : ConnectivityManager.NetworkCallback {
+    private val ctx: Context
+
+    constructor(ctx: Context) : super() {
+      this.ctx = ctx
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    constructor(ctx: Context, flags: Int) : super(flags) {
+      this.ctx = ctx
+    }
+
+    override fun onAvailable(network: Network) = onJoinAvailable(ctx, this, network)
+
+    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
+      onJoinCapabilities(ctx, this, caps)
+
+    override fun onUnavailable() = onJoinUnavailable(ctx, this)
+
+    override fun onLost(network: Network) = onJoinLost(ctx, this, network)
+  }
+
+  private fun onJoinAvailable(ctx: Context, cb: ConnectivityManager.NetworkCallback, network: Network) {
+    val current = synchronized(lock) {
+      if (callback === cb) {
+        heldNetwork = network
+        true
+      } else false
+    }
+    if (!current) return
+    val bound = connectivity(ctx).bindProcessToNetwork(network)
+    Log.d(TAG, "onAvailable $network bound=$bound")
+    // Before Android 12 the name isn't in the capabilities; read it from the connection now.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+      resolveJoined(cb, ssidFromConnectionInfo(ctx))
+    }
+    // On 12+ onCapabilitiesChanged follows straight away with the name.
+  }
+
+  private fun onJoinCapabilities(ctx: Context, cb: ConnectivityManager.NetworkCallback, caps: NetworkCapabilities) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    if (synchronized(lock) { callback !== cb }) return
+    val ssid = cleanSsid((caps.transportInfo as? WifiInfo)?.ssid) ?: ssidFromConnectionInfo(ctx)
+    resolveJoined(cb, ssid)
+  }
+
+  private fun resolveJoined(cb: ConnectivityManager.NetworkCallback, ssid: String?) {
+    val p = synchronized(lock) {
+      if (callback !== cb) return
+      val p = pending
+      pending = null
+      p
+    } ?: return
+    // The name can be missing when Android won't say; the caller decides what that means.
+    Log.d(TAG, "joined ssid=$ssid")
+    p(answer(PTJoinStatus.JOINED, ssid))
+  }
+
+  private fun onJoinUnavailable(ctx: Context, cb: ConnectivityManager.NetworkCallback) {
+    val p = synchronized(lock) {
+      if (callback !== cb) return
+      callback = null
+      heldNetwork = null
+      val p = pending
+      pending = null
+      p
+    }
+    // The user cancelled, nothing matched, or the app was not in the foreground.
+    Log.d(TAG, "onUnavailable")
+    runCatching { connectivity(ctx).unregisterNetworkCallback(cb) }
+    p?.invoke(answer(PTJoinStatus.UNAVAILABLE))
+  }
+
+  private fun onJoinLost(ctx: Context, cb: ConnectivityManager.NetworkCallback, network: Network) {
+    val p = synchronized(lock) {
+      if (callback !== cb) return
+      callback = null
+      heldNetwork = null
+      val p = pending
+      pending = null
+      p
+    }
+    val cm = connectivity(ctx)
+    val wasBound = cm.boundNetworkForProcess == network
+    if (wasBound) cm.bindProcessToNetwork(null)
+    Log.d(TAG, "onLost $network unbound=$wasBound")
+    runCatching { cm.unregisterNetworkCallback(cb) }
+    // Lost before it was reported joined: to the caller that is the same as unavailable.
+    p?.invoke(answer(PTJoinStatus.UNAVAILABLE))
+  }
+
+  /** Withdraws the request and unbinds. A pending join resolves LEFT. Safe with nothing joined. */
+  fun leave(ctx: Context?, prefix: String) {
+    val cb: ConnectivityManager.NetworkCallback?
+    val net: Network?
+    val p: ((PTJoinCallResult) -> Unit)?
+    synchronized(lock) {
+      cb = callback
+      net = heldNetwork
+      p = pending
+      callback = null
+      heldNetwork = null
+      pending = null
+    }
+    if (cb == null && p == null) return
+    Log.d(TAG, "leave prefix=$prefix held=$net pending=${p != null}")
+    if (ctx != null) {
+      val cm = connectivity(ctx)
+      if (net != null && cm.boundNetworkForProcess == net) {
+        cm.bindProcessToNetwork(null)
+      }
+      if (cb != null) {
+        runCatching { cm.unregisterNetworkCallback(cb) }
+          .onFailure { Log.w(TAG, "leave: unregister failed: $it") }
+      }
+    }
+    p?.invoke(answer(PTJoinStatus.LEFT))
+  }
+}

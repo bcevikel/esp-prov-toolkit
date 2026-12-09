@@ -78,6 +78,10 @@ export function getErrorDescription(errorCode: PTError): string {
       return 'Insufficient permissions for this operation.';
     case PTError.BLE_ADAPTER_NOT_AVAILABLE:
       return 'Bluetooth adapter of device is not available.';
+    case PTError.JOIN_NOT_SUPPORTED:
+      return 'Joining a network by name prefix is not supported on this phone.';
+    case PTError.JOIN_FAILED:
+      return 'The system refused the request to join a network.';
     default:
       return 'Unknown error';
   }

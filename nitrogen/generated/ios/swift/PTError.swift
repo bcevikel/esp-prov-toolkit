@@ -93,6 +93,10 @@ public extension PTError {
         self = .espInsufficientPermissions
       case "BLE_ADAPTER_NOT_AVAILABLE":
         self = .bleAdapterNotAvailable
+      case "JOIN_NOT_SUPPORTED":
+        self = .joinNotSupported
+      case "JOIN_FAILED":
+        self = .joinFailed
       default:
         return nil
     }
@@ -179,6 +183,10 @@ public extension PTError {
         return "ESP_INSUFFICIENT_PERMISSIONS"
       case .bleAdapterNotAvailable:
         return "BLE_ADAPTER_NOT_AVAILABLE"
+      case .joinNotSupported:
+        return "JOIN_NOT_SUPPORTED"
+      case .joinFailed:
+        return "JOIN_FAILED"
     }
   }
 }

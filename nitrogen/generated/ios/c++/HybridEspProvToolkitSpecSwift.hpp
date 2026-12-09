@@ -42,6 +42,12 @@ namespace margelo::nitro::espprovtoolkit { struct PTStringResult; }
 namespace margelo::nitro::espprovtoolkit { enum class PTLocationAccess; }
 // Forward declaration of `PTError` to properly resolve imports.
 namespace margelo::nitro::espprovtoolkit { enum class PTError; }
+// Forward declaration of `PTJoinCallResult` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { struct PTJoinCallResult; }
+// Forward declaration of `PTJoinResult` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { struct PTJoinResult; }
+// Forward declaration of `PTJoinStatus` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { enum class PTJoinStatus; }
 
 #include "PTSearchResult.hpp"
 #include <NitroModules/Promise.hpp>
@@ -63,6 +69,9 @@ namespace margelo::nitro::espprovtoolkit { enum class PTError; }
 #include "PTLocationAccess.hpp"
 #include <functional>
 #include "PTError.hpp"
+#include "PTJoinCallResult.hpp"
+#include "PTJoinResult.hpp"
+#include "PTJoinStatus.hpp"
 
 #include "EspProvToolkit-Swift-Cxx-Umbrella.hpp"
 
@@ -248,6 +257,30 @@ namespace margelo::nitro::espprovtoolkit {
     }
     inline double nativeErrorToNumber(PTError error) override {
       auto __result = _swiftPart.nativeErrorToNumber(static_cast<int>(error));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline bool isJoinByPrefixSupported() override {
+      auto __result = _swiftPart.isJoinByPrefixSupported();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<PTJoinCallResult>> joinNetworkByPrefix(const std::string& prefix) override {
+      auto __result = _swiftPart.joinNetworkByPrefix(prefix);
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<PTResult>> leaveNetworkByPrefix(const std::string& prefix) override {
+      auto __result = _swiftPart.leaveNetworkByPrefix(prefix);
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

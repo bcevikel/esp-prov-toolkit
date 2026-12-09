@@ -156,6 +156,12 @@ namespace margelo::nitro::espprovtoolkit {
         case PTError::BLE_ADAPTER_NOT_AVAILABLE:
           static const auto fieldBLE_ADAPTER_NOT_AVAILABLE = clazz->getStaticField<JPTError>("BLE_ADAPTER_NOT_AVAILABLE");
           return clazz->getStaticFieldValue(fieldBLE_ADAPTER_NOT_AVAILABLE);
+        case PTError::JOIN_NOT_SUPPORTED:
+          static const auto fieldJOIN_NOT_SUPPORTED = clazz->getStaticField<JPTError>("JOIN_NOT_SUPPORTED");
+          return clazz->getStaticFieldValue(fieldJOIN_NOT_SUPPORTED);
+        case PTError::JOIN_FAILED:
+          static const auto fieldJOIN_FAILED = clazz->getStaticField<JPTError>("JOIN_FAILED");
+          return clazz->getStaticFieldValue(fieldJOIN_FAILED);
         default:
           std::string stringValue = std::to_string(static_cast<int>(value));
           throw std::invalid_argument("Invalid enum value (" + stringValue + "!");

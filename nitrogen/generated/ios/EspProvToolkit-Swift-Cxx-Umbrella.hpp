@@ -18,6 +18,12 @@ namespace margelo::nitro::espprovtoolkit { struct PTDeviceResult; }
 namespace margelo::nitro::espprovtoolkit { struct PTDevice; }
 // Forward declaration of `PTError` to properly resolve imports.
 namespace margelo::nitro::espprovtoolkit { enum class PTError; }
+// Forward declaration of `PTJoinCallResult` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { struct PTJoinCallResult; }
+// Forward declaration of `PTJoinResult` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { struct PTJoinResult; }
+// Forward declaration of `PTJoinStatus` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { enum class PTJoinStatus; }
 // Forward declaration of `PTLocationAccess` to properly resolve imports.
 namespace margelo::nitro::espprovtoolkit { enum class PTLocationAccess; }
 // Forward declaration of `PTProvisionResult` to properly resolve imports.
@@ -47,6 +53,9 @@ namespace margelo::nitro::espprovtoolkit { struct PTWifiScanResult; }
 #include "PTDevice.hpp"
 #include "PTDeviceResult.hpp"
 #include "PTError.hpp"
+#include "PTJoinCallResult.hpp"
+#include "PTJoinResult.hpp"
+#include "PTJoinStatus.hpp"
 #include "PTLocationAccess.hpp"
 #include "PTProvisionResult.hpp"
 #include "PTResult.hpp"

@@ -235,6 +235,23 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   }
   
   
+  func isJoinByPrefixSupported() throws -> Bool {
+    return PrefixJoin.isSupported
+  }
+
+  func joinNetworkByPrefix(prefix: String) throws -> Promise<PTJoinCallResult> {
+    return Promise.async {
+      return await PrefixJoin.shared.join(prefix: prefix)
+    }
+  }
+
+  func leaveNetworkByPrefix(prefix: String) throws -> Promise<PTResult> {
+    return Promise.async {
+      await PrefixJoin.shared.leave(prefix: prefix)
+      return PTResult(success: true, error: nil)
+    }
+  }
+
   func getCurrentLocationStatus() throws -> PTLocationAccess {
     return LocationHelper.shared.getCurrentLocationAcces()
   }

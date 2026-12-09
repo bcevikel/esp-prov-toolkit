@@ -72,6 +72,9 @@ namespace margelo::nitro::espprovtoolkit {
     bool removeLocationStatusCallback(double id) override;
     PTLocationAccess getCurrentLocationStatus() override;
     double nativeErrorToNumber(PTError error) override;
+    bool isJoinByPrefixSupported() override;
+    std::shared_ptr<Promise<PTJoinCallResult>> joinNetworkByPrefix(const std::string& prefix) override;
+    std::shared_ptr<Promise<PTResult>> leaveNetworkByPrefix(const std::string& prefix) override;
 
   private:
     jni::global_ref<JHybridEspProvToolkitSpec::JavaPart> _javaPart;

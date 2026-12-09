@@ -37,6 +37,8 @@ namespace margelo::nitro::espprovtoolkit { struct PTStringResult; }
 namespace margelo::nitro::espprovtoolkit { enum class PTLocationAccess; }
 // Forward declaration of `PTError` to properly resolve imports.
 namespace margelo::nitro::espprovtoolkit { enum class PTError; }
+// Forward declaration of `PTJoinCallResult` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { struct PTJoinCallResult; }
 
 #include "PTSearchResult.hpp"
 #include <NitroModules/Promise.hpp>
@@ -54,6 +56,7 @@ namespace margelo::nitro::espprovtoolkit { enum class PTError; }
 #include "PTLocationAccess.hpp"
 #include <functional>
 #include "PTError.hpp"
+#include "PTJoinCallResult.hpp"
 
 namespace margelo::nitro::espprovtoolkit {
 
@@ -104,6 +107,9 @@ namespace margelo::nitro::espprovtoolkit {
       virtual bool removeLocationStatusCallback(double id) = 0;
       virtual PTLocationAccess getCurrentLocationStatus() = 0;
       virtual double nativeErrorToNumber(PTError error) = 0;
+      virtual bool isJoinByPrefixSupported() = 0;
+      virtual std::shared_ptr<Promise<PTJoinCallResult>> joinNetworkByPrefix(const std::string& prefix) = 0;
+      virtual std::shared_ptr<Promise<PTResult>> leaveNetworkByPrefix(const std::string& prefix) = 0;
 
     protected:
       // Hybrid Setup

@@ -327,4 +327,26 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
   override fun nativeErrorToNumber(error: PTError): Double {
     return 0.0
   }
+
+  override fun isJoinByPrefixSupported(): Boolean {
+    return runCatching { PrefixJoin.isSupported(getContext()) }.getOrDefault(false)
+  }
+
+  override fun joinNetworkByPrefix(prefix: String): Promise<PTJoinCallResult> {
+    return Promise.async {
+      try {
+        PrefixJoin.join(getContext(), prefix)
+      } catch (e: Exception) {
+        Log.e(TAG, "joinNetworkByPrefix failed: $e")
+        PTJoinCallResult(false, null, PTExtendedError.JOIN_FAILED.toDouble())
+      }
+    }
+  }
+
+  override fun leaveNetworkByPrefix(prefix: String): Promise<PTResult> {
+    return Promise.async {
+      PrefixJoin.leave(Wrappers.getContext(), prefix)
+      PTResult(true, null)
+    }
+  }
 }

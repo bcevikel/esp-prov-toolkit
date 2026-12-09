@@ -62,6 +62,8 @@ namespace margelo::nitro::espprovtoolkit {
     ESP_NATIVE_UNKNOWN_ERROR      SWIFT_NAME(espNativeUnknownError) = 4,
     ESP_INSUFFICIENT_PERMISSIONS      SWIFT_NAME(espInsufficientPermissions) = 47,
     BLE_ADAPTER_NOT_AVAILABLE      SWIFT_NAME(bleAdapterNotAvailable) = 48,
+    JOIN_NOT_SUPPORTED      SWIFT_NAME(joinNotSupported) = 49,
+    JOIN_FAILED      SWIFT_NAME(joinFailed) = 50,
   } CLOSED_ENUM;
 
 } // namespace margelo::nitro::espprovtoolkit
@@ -129,6 +131,8 @@ namespace margelo::nitro {
         case 4 /* ESP_NATIVE_UNKNOWN_ERROR */: return true;
         case 47 /* ESP_INSUFFICIENT_PERMISSIONS */: return true;
         case 48 /* BLE_ADAPTER_NOT_AVAILABLE */: return true;
+        case 49 /* JOIN_NOT_SUPPORTED */: return true;
+        case 50 /* JOIN_FAILED */: return true;
         default: return false;
       }
     }

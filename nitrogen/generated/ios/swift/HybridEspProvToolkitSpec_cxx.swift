@@ -433,4 +433,54 @@ open class HybridEspProvToolkitSpec_cxx {
       return bridge.create_Result_double_(__exceptionPtr)
     }
   }
+  
+  @inline(__always)
+  public final func isJoinByPrefixSupported() -> bridge.Result_bool_ {
+    do {
+      let __result = try self.__implementation.isJoinByPrefixSupported()
+      let __resultCpp = __result
+      return bridge.create_Result_bool_(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_bool_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func joinNetworkByPrefix(prefix: std.string) -> bridge.Result_std__shared_ptr_Promise_PTJoinCallResult___ {
+    do {
+      let __result = try self.__implementation.joinNetworkByPrefix(prefix: String(prefix))
+      let __resultCpp = { () -> bridge.std__shared_ptr_Promise_PTJoinCallResult__ in
+        let __promise = bridge.create_std__shared_ptr_Promise_PTJoinCallResult__()
+        let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_PTJoinCallResult__(__promise)
+        __result
+          .then({ __result in __promiseHolder.resolve(__result) })
+          .catch({ __error in __promiseHolder.reject(__error.toCpp()) })
+        return __promise
+      }()
+      return bridge.create_Result_std__shared_ptr_Promise_PTJoinCallResult___(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__shared_ptr_Promise_PTJoinCallResult___(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func leaveNetworkByPrefix(prefix: std.string) -> bridge.Result_std__shared_ptr_Promise_PTResult___ {
+    do {
+      let __result = try self.__implementation.leaveNetworkByPrefix(prefix: String(prefix))
+      let __resultCpp = { () -> bridge.std__shared_ptr_Promise_PTResult__ in
+        let __promise = bridge.create_std__shared_ptr_Promise_PTResult__()
+        let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_PTResult__(__promise)
+        __result
+          .then({ __result in __promiseHolder.resolve(__result) })
+          .catch({ __error in __promiseHolder.reject(__error.toCpp()) })
+        return __promise
+      }()
+      return bridge.create_Result_std__shared_ptr_Promise_PTResult___(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__shared_ptr_Promise_PTResult___(__exceptionPtr)
+    }
+  }
 }
