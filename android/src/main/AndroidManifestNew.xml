@@ -14,6 +14,8 @@
 
   <!-- Needed for SSID monitoring and Wifi Scanning & Configuring -->
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <!-- Android 12+ only shows the location dialog when precise and approximate are asked together -->
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
   <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
