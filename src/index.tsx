@@ -236,5 +236,10 @@ export { useLocationPermissions };
 export { useSoftAPDevice } from './hooks/useSoftAPDevice';
 export { useProvisionDevice } from './hooks/useProvisionDevice';
 export { useSoftapProvisioning } from './hooks/useSoftapProvisioning';
+export type {
+  SoftapProvisioning,
+  SoftapProvisioningOptions,
+  SoftapProvisioningState,
+} from './hooks/useSoftapProvisioning';
 export { getErrorDescription, PTException } from './utils';
 export type { PTErrorDetails } from './utils';
