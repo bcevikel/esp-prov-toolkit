@@ -96,9 +96,12 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   
   func searchForESPDevices(devicePrefix: String, transport: PTTransport, security: PTSecurity) throws -> NitroModules.Promise<PTSearchResult> {
     return Promise.async{
+      // Only a BLE search has something to stop: a SoftAP search never creates the SDK's BLE
+      // transport, and stopping without one crashes. The search is over once it answered.
+      let isBLE = transport == .transportBle
+      if isBLE { EspProvToolkit.isBLEScanActive = true }
+      defer { if isBLE { EspProvToolkit.isBLEScanActive = false } }
       do{
-        // activate scan bool
-        EspProvToolkit.isBLEScanActive = true
         // get the devices from the search
         let devices = try await ESPProvisionManager.shared.searchESPDevicesAsync(devicePrefix: devicePrefix,
                                                                                  transport: ESPTransport(from: transport),
