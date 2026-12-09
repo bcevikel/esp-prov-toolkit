@@ -298,7 +298,12 @@ class Wrappers {
             when(event.eventType){
               ESPConstants.EVENT_DEVICE_CONNECTED-> continuation.resume(PTSessionStatus.CONNECTED)
               ESPConstants.EVENT_DEVICE_DISCONNECTED -> continuation.resume(PTSessionStatus.DISCONNECTED)
-              else ->  continuation.resume(PTSessionStatus.CHECK_MANUALLY)
+              // EVENT_DEVICE_CONNECTION_FAILED: a failure, not "check manually". For SoftAP the
+              // device never answered its version request, so a session can't be set up.
+              else -> continuation.resumeWithException(PTException(
+                if (espDevice.transportType == ESPConstants.TransportType.TRANSPORT_SOFTAP)
+                  PTExtendedError.SOFTAP_CONNECTION_FAILURE
+                else PTExtendedError.BLE_FAILED_TO_CONNECT))
             }
           }
         }
@@ -332,8 +337,13 @@ class Wrappers {
       }
     }
 
-    suspend fun initSessionEspDevice(espDevice: ESPDevice): PTSessionStatus
-      = suspendCancellableCoroutine  { continuation ->
+    suspend fun initSessionEspDevice(espDevice: ESPDevice): PTSessionStatus {
+      // The SDK parses the version info without a null check, which crashed with a raw Java
+      // error and no code. Without version info there is no session to set up.
+      if (espDevice.versionInfo.isNullOrEmpty()) {
+        throw PTException(PTExtendedError.SESSION_VERSION_INFO_ERROR)
+      }
+      return suspendCancellableCoroutine  { continuation ->
 
         // Set up the callback object
         val respListener = object : ResponseListener{
@@ -352,14 +362,15 @@ class Wrappers {
           }
         }
 
-      // Launch on Main dispatcher since ESP operations require the main thread
-      CoroutineScope(Dispatchers.Main).launch {
-        try {
-          espDevice.initSession(respListener)
-        } catch (e: Exception) {
-          // Handle any exceptions during the start of scanning
-          if (continuation.isActive) {
-            continuation.resumeWithException(e)
+        // Launch on Main dispatcher since ESP operations require the main thread
+        CoroutineScope(Dispatchers.Main).launch {
+          try {
+            espDevice.initSession(respListener)
+          } catch (e: Exception) {
+            // Handle any exceptions during the start of scanning
+            if (continuation.isActive) {
+              continuation.resumeWithException(e)
+            }
           }
         }
       }

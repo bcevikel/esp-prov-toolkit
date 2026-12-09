@@ -93,6 +93,7 @@ export enum PTError {
 // Return Interfaces
 export enum PTSessionStatus {
   CONNECTED,
+  /** @deprecated Not returned since 0.5.0: a failed connect throws a PTException instead. */
   CHECK_MANUALLY,
   DISCONNECTED,
 }
