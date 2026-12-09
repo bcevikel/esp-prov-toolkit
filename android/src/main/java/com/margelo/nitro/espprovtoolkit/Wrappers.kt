@@ -23,6 +23,8 @@ import com.espressif.provisioning.listeners.WiFiScanListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.ArrayList
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -56,6 +58,24 @@ class Wrappers {
 
     interface EventListener{
        fun onEvent(event : DeviceConnectionEvent)
+    }
+
+    // Devices whose connectWiFiDevice() registered an SDK network callback that is still
+    // registered. The SDK keeps a reference only to the last one, and only its
+    // disconnectDevice() unregisters it; Android refuses callbacks after about 100.
+    private val sdkWifiCallbacks: MutableSet<ESPDevice> =
+      Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
+
+    /** Unregisters the device's SDK network callback, if it has one (this also unbinds). */
+    fun releaseSdkWifiCallback(device: ESPDevice) {
+      if (sdkWifiCallbacks.remove(device)) {
+        device.disconnectDevice()
+      }
+    }
+
+    /** The device was disconnected through the SDK, which unregistered its callback. */
+    fun forgetSdkWifiCallback(device: ESPDevice) {
+      sdkWifiCallbacks.remove(device)
     }
 
     @RequiresPermission(allOf = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.BLUETOOTH_ADMIN, Manifest.permission.BLUETOOTH])
@@ -321,15 +341,22 @@ class Wrappers {
           if (espDevice.transportType == ESPConstants.TransportType.TRANSPORT_SOFTAP) {
             // A SoftAP session never asks Android to join a network: the phone is already on the
             // device's network (joined by prefix, or by the user in Settings). connectWiFiDevice()
-            // only asks the device for its version. Listen first: it can post without waiting.
+            // only asks the device for its version.
+            // Each call registers a new SDK network callback: release this device's last one.
+            releaseSdkWifiCallback(espDevice)
+            // The SDK's disconnect unbinds the process; bind it again to a network joined by prefix.
+            getContext()?.let { PrefixJoin.rebind(it) }
+            // Listen first: it can post without waiting.
             EventBus.getDefault().register(connListener)
+            sdkWifiCallbacks.add(espDevice)
             espDevice.connectWiFiDevice()
           } else {
             espDevice.connectToDevice()
             EventBus.getDefault().register(connListener)
           }
         } catch (e: Exception) {
-          // Handle any exceptions during the start of scanning
+          // The listener would otherwise stay registered and wake on the next attempt's event.
+          EventBus.getDefault().unregister(connListener)
           if (continuation.isActive) {
             continuation.resumeWithException(e)
           }

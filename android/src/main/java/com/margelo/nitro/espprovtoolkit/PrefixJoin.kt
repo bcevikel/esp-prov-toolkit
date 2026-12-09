@@ -216,6 +216,19 @@ object PrefixJoin {
     p?.invoke(answer(PTJoinStatus.UNAVAILABLE))
   }
 
+  /**
+   * Binds the process again to a network joined by prefix. The SDK's disconnectDevice() unbinds
+   * the whole process, while the join still holds the network: without this the next connect
+   * would talk over the home network and fail.
+   */
+  fun rebind(ctx: Context) {
+    val net = synchronized(lock) { heldNetwork } ?: return
+    val cm = connectivity(ctx)
+    if (cm.boundNetworkForProcess == net) return
+    val bound = cm.bindProcessToNetwork(net)
+    Log.d(TAG, "rebind $net bound=$bound")
+  }
+
   /** Withdraws the request and unbinds. A pending join resolves LEFT. Safe with nothing joined. */
   fun leave(ctx: Context?, prefix: String) {
     val cb: ConnectivityManager.NetworkCallback?

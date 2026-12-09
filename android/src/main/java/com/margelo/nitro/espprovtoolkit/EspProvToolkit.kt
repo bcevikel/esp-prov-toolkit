@@ -24,7 +24,11 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
   private var locationHelper: LocationPermissionHelper? = null
 
   private fun storeDevice(device: ESPDevice, key: String){
-    devices[key] = device
+    val old = devices.put(key, device)
+    // A replaced device can't be disconnected from JS any more: release its network callback.
+    if (old != null && old !== device) {
+      Wrappers.releaseSdkWifiCallback(old)
+    }
   }
 
   private fun getDevice(deviceName: String): ESPDevice{
@@ -214,7 +218,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
   override fun disconnectFromESPDevice(deviceName: String): PTResult {
     try {
         val device = getDevice(deviceName)
+        // Also unregisters the SDK's network callback and unbinds the whole process.
         device.disconnectDevice()
+        Wrappers.forgetSdkWifiCallback(device)
         return PTResult(true,null)
     } catch(e : Exception){
       return PTResult(false, handleExceptions(e).toDouble())
