@@ -75,8 +75,9 @@ object PrefixJoin {
   }
 
   private fun start(ctx: Context, prefix: String, done: (PTJoinCallResult) -> Unit) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-      Log.d(TAG, "join refused: API ${Build.VERSION.SDK_INT} < 29")
+    // Refuse here too, instead of relying on the caller to check isSupported() first.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !isSupported(ctx)) {
+      Log.d(TAG, "join refused: not supported (API ${Build.VERSION.SDK_INT})")
       done(PTJoinCallResult(false, null, PTExtendedError.JOIN_NOT_SUPPORTED.toDouble()))
       return
     }
