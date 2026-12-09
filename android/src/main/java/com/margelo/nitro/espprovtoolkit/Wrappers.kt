@@ -306,10 +306,16 @@ class Wrappers {
     suspend fun connectEspDevice(espDevice: ESPDevice): PTSessionStatus
     = suspendCancellableCoroutine  { continuation ->
 
+      val isSoftAP = espDevice.transportType == ESPConstants.TransportType.TRANSPORT_SOFTAP
       // Callback Object set up
       val connListener = object : EventListener {
         @Subscribe(threadMode = ThreadMode.ASYNC)
         override fun onEvent(event: DeviceConnectionEvent) {
+          // The bus carries every device's events: skip another device's late answer.
+          if (isSoftAP && !SoftApConnectionEvents.isFor(espDevice, event)) {
+            Log.d(TAG, "connection event ${event.eventType} of another device: ignored")
+            return
+          }
           // Make sure cont is still active and not resumed earlier
           if(continuation.isActive){
             // clean up the event registry
@@ -321,8 +327,7 @@ class Wrappers {
               // EVENT_DEVICE_CONNECTION_FAILED: a failure, not "check manually". For SoftAP the
               // device never answered its version request, so a session can't be set up.
               else -> continuation.resumeWithException(PTException(
-                if (espDevice.transportType == ESPConstants.TransportType.TRANSPORT_SOFTAP)
-                  PTExtendedError.SOFTAP_CONNECTION_FAILURE
+                if (isSoftAP) PTExtendedError.SOFTAP_CONNECTION_FAILURE
                 else PTExtendedError.BLE_FAILED_TO_CONNECT))
             }
           }
@@ -338,7 +343,7 @@ class Wrappers {
       // Launch on Main dispatcher since ESP operations require the main thread
       CoroutineScope(Dispatchers.Main).launch {
         try {
-          if (espDevice.transportType == ESPConstants.TransportType.TRANSPORT_SOFTAP) {
+          if (isSoftAP) {
             // A SoftAP session never asks Android to join a network: the phone is already on the
             // device's network (joined by prefix, or by the user in Settings). connectWiFiDevice()
             // only asks the device for its version.
@@ -346,6 +351,7 @@ class Wrappers {
             releaseSdkWifiCallback(espDevice)
             // The SDK's disconnect unbinds the process; bind it again to a network joined by prefix.
             getContext()?.let { PrefixJoin.rebind(it) }
+            SoftApConnectionEvents.prepare(espDevice)
             // Listen first: it can post without waiting.
             EventBus.getDefault().register(connListener)
             sdkWifiCallbacks.add(espDevice)
