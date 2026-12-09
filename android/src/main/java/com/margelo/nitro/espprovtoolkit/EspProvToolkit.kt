@@ -301,7 +301,12 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
       try {
         val wifiManager = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val wifiInfo = wifiManager.connectionInfo
-        val ssid = wifiInfo.ssid
+        val ssid = wifiInfo?.ssid
+        // Android answers "<unknown ssid>" when it can't read the name (no Wi-Fi, or no location
+        // permission). Fail with the code iOS uses for the same case.
+        if (ssid == null || ssid == WifiManager.UNKNOWN_SSID) {
+          return@async PTStringResult(false, null, PTExtendedError.RUNTIME_UNKNOWN_ERROR.toDouble())
+        }
         val cleanSsid = if (ssid.startsWith("\"") && ssid.endsWith("\"")) {
           ssid.substring(1, ssid.length - 1)
         } else {
