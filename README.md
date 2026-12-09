@@ -244,10 +244,12 @@ leaveNetworkByPrefix(prefix: string): Promise<void>
 #### Connection Management
 ```typescript
 // Connect to an ESP device and open its session. For SoftAP the phone must already be on
-// the device's network: since 0.5.0 it never asks the OS to join one.
+// the device's network: since 0.5.0 it never asks the OS to join one. A disconnect while it
+// runs wins: it answers DISCONNECTED (also when it would have failed) and the session stays
+// closed.
 connectToESPDevice(deviceName: string): Promise<PTSessionStatus>
 
-// Disconnect from an ESP device
+// Disconnect from an ESP device. Also ends a connect still running (see above).
 disconnectFromESPDevice(deviceName: string): void
 
 // Whether the device's session opened and was not closed since (a disconnect or a failed

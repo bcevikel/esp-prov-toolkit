@@ -303,7 +303,8 @@ class Wrappers {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun connectEspDevice(espDevice: ESPDevice): PTSessionStatus
+    /** [cancelled] says a disconnect came in since the connect started: then nothing starts. */
+    suspend fun connectEspDevice(espDevice: ESPDevice, cancelled: () -> Boolean = { false }): PTSessionStatus
     = suspendCancellableCoroutine  { continuation ->
 
       val isSoftAP = espDevice.transportType == ESPConstants.TransportType.TRANSPORT_SOFTAP
@@ -342,6 +343,12 @@ class Wrappers {
 
       // Launch on Main dispatcher since ESP operations require the main thread
       CoroutineScope(Dispatchers.Main).launch {
+        // A disconnect landed before this block ran: don't register an SDK network callback
+        // that nothing would unregister, and that could bind the process to the next Wi-Fi.
+        if (cancelled()) {
+          if (continuation.isActive) continuation.resume(PTSessionStatus.DISCONNECTED)
+          return@launch
+        }
         try {
           if (isSoftAP) {
             // A SoftAP session never asks Android to join a network: the phone is already on the

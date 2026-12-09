@@ -39,6 +39,42 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
     return openSessions.contains(ObjectIdentifier(device))
   }
 
+  // How many times each device was disconnected. A connect notes it when it starts: if it
+  // changed by the time the connect ends, a disconnect came in between and wins.
+  private static var disconnects: [ObjectIdentifier: Int] = [:]
+
+  static private func disconnectCount(_ device: ESPDevice) -> Int {
+    devicesLock.lock()
+    defer { devicesLock.unlock() }
+    return disconnects[ObjectIdentifier(device), default: 0]
+  }
+
+  static private func noteDisconnect(_ device: ESPDevice) {
+    devicesLock.lock()
+    disconnects[ObjectIdentifier(device), default: 0] += 1
+    openSessions.remove(ObjectIdentifier(device))
+    devicesLock.unlock()
+  }
+
+  static private func disconnectedSince(_ device: ESPDevice, _ count: Int) -> Bool {
+    return disconnectCount(device) != count
+  }
+
+  /// Marks the session open unless a disconnect came in since `count`; one step, so a
+  /// disconnect can't land between the check and the mark. False when one did.
+  static private func openUnlessDisconnected(_ device: ESPDevice, since count: Int, open: Bool) -> Bool {
+    devicesLock.lock()
+    defer { devicesLock.unlock() }
+    guard disconnects[ObjectIdentifier(device), default: 0] == count else { return false }
+    if open {
+      openSessions.insert(ObjectIdentifier(device))
+    }
+    return true
+  }
+
+  private static let disconnectedDuringConnect =
+    PTSessionResult(success: true, status: .disconnected, error: nil, systemCode: nil, message: nil)
+
   static private func isConnected(_ status: ESPSessionStatus) -> Bool {
     if case .connected = status { return true }
     return false
@@ -148,15 +184,28 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   
   func connectToESPDevice(deviceName: String) throws -> NitroModules.Promise<PTSessionResult> {
     return Promise.async{
+      var device: ESPDevice? = nil
+      var started = 0
       do{
-        let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
+        let found = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
+        device = found
+        started = EspProvToolkit.disconnectCount(found)
         // Closed until this connect succeeds; a failure leaves it closed.
-        EspProvToolkit.setSessionOpen(device, false)
-        let sessionStatus = try await device.connectAsync()
-        EspProvToolkit.setSessionOpen(device, EspProvToolkit.isConnected(sessionStatus))
+        EspProvToolkit.setSessionOpen(found, false)
+        let sessionStatus = try await found.connectAsync()
+        // A disconnect during the connect wins: close what the connect opened, answer DISCONNECTED.
+        guard EspProvToolkit.openUnlessDisconnected(found, since: started,
+                                                    open: EspProvToolkit.isConnected(sessionStatus)) else {
+          found.disconnect()
+          return EspProvToolkit.disconnectedDuringConnect
+        }
         return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil, systemCode: nil, message: nil)
         
       } catch {
+        // A connect that fails after a disconnect was asked for answers DISCONNECTED too.
+        if let device = device, EspProvToolkit.disconnectedSince(device, started) {
+          return EspProvToolkit.disconnectedDuringConnect
+        }
         let failure = NativeFailure(error)
         return PTSessionResult(success: false, status: nil, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
@@ -166,7 +215,7 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   func disconnectFromESPDevice(deviceName: String) throws -> PTResult {
     do{
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
-      EspProvToolkit.setSessionOpen(device, false)
+      EspProvToolkit.noteDisconnect(device)
       device.disconnect()
       return PTResult(success: true, error: nil, systemCode: nil, message: nil)
       

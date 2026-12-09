@@ -26,6 +26,26 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
     // Devices whose session opened and was not closed since: the SDK has no such check.
     private val openSessions: MutableSet<ESPDevice> =
       Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
+    // How many times each device was disconnected. A connect notes it when it starts: if it
+    // changed by the time the connect ends, a disconnect came in between and wins.
+    private val disconnects: MutableMap<ESPDevice, Int> = Collections.synchronizedMap(WeakHashMap())
+
+    private fun disconnectCount(device: ESPDevice): Int = disconnects[device] ?: 0
+
+    private fun noteDisconnect(device: ESPDevice) {
+      synchronized(disconnects) {
+        disconnects[device] = disconnectCount(device) + 1
+        openSessions.remove(device)
+      }
+    }
+
+    /** Marks the session open unless a disconnect came in since [count]; one step. */
+    private fun openUnlessDisconnected(device: ESPDevice, count: Int): Boolean =
+      synchronized(disconnects) {
+        if (disconnectCount(device) != count) return@synchronized false
+        openSessions.add(device)
+        true
+      }
   }
 
   private var locationHelper: LocationPermissionHelper? = null
@@ -203,24 +223,49 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
 
   override fun connectToESPDevice(deviceName: String): Promise<PTSessionResult> {
    return Promise.async {
+     val disconnected = PTSessionResult(true, PTSessionStatus.DISCONNECTED, null, null, null)
+     var device: ESPDevice? = null
+     var started = 0
+     // A disconnect during the connect wins: what the connect opened is closed again, and the
+     // connect answers DISCONNECTED, also when it failed meanwhile.
+     val disconnectedSince = { d: ESPDevice -> disconnectCount(d) != started }
      try {
-       val device = getDevice(deviceName)
+       val found = getDevice(deviceName)
+       device = found
+       started = disconnectCount(found)
        // Closed until this connect succeeds; a failure leaves it closed.
-       openSessions.remove(device)
+       openSessions.remove(found)
        // first connect, check, then init session
-       val connStatus = Wrappers.connectEspDevice(device)
+       val connStatus = Wrappers.connectEspDevice(found) { disconnectedSince(found) }
+       if (disconnectedSince(found)) {
+         // The SDK's network callback may have been registered after the disconnect.
+         Wrappers.releaseSdkWifiCallback(found)
+         return@async disconnected
+       }
        if(connStatus == PTSessionStatus.DISCONNECTED){
-         return@async PTSessionResult(true,PTSessionStatus.DISCONNECTED,null, null, null)
+         return@async disconnected
        }
        // now init session
-       val sessionStatus = Wrappers.initSessionEspDevice(device)
+       val sessionStatus = Wrappers.initSessionEspDevice(found)
+       if (disconnectedSince(found)) {
+         Wrappers.releaseSdkWifiCallback(found)
+         return@async disconnected
+       }
        if(sessionStatus == PTSessionStatus.DISCONNECTED){
-         return@async PTSessionResult(true, PTSessionStatus.DISCONNECTED,null, null, null)
+         return@async disconnected
        }
        // everything OK if we reached here
-       openSessions.add(device)
+       if (!openUnlessDisconnected(found, started)) {
+         Wrappers.releaseSdkWifiCallback(found)
+         return@async disconnected
+       }
        return@async PTSessionResult(true,PTSessionStatus.CONNECTED,null, null, null)
      } catch (e : Exception){
+       val d = device
+       if (d != null && disconnectedSince(d)) {
+         Wrappers.releaseSdkWifiCallback(d)
+         return@async disconnected
+       }
        return@async PTSessionResult(false,null, handleExceptions(e).toDouble(), null, e.message)
      }
    }
@@ -230,7 +275,7 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
     try {
         val device = getDevice(deviceName)
         // Also unregisters the SDK's network callback and unbinds the whole process.
-        openSessions.remove(device)
+        noteDisconnect(device)
         device.disconnectDevice()
         Wrappers.forgetSdkWifiCallback(device)
         return PTResult(true,null, null, null)
