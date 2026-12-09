@@ -313,8 +313,16 @@ class Wrappers {
       // Launch on Main dispatcher since ESP operations require the main thread
       CoroutineScope(Dispatchers.Main).launch {
         try {
-          espDevice.connectToDevice()
-          EventBus.getDefault().register(connListener)
+          if (espDevice.transportType == ESPConstants.TransportType.TRANSPORT_SOFTAP) {
+            // A SoftAP session never asks Android to join a network: the phone is already on the
+            // device's network (joined by prefix, or by the user in Settings). connectWiFiDevice()
+            // only asks the device for its version. Listen first: it can post without waiting.
+            EventBus.getDefault().register(connListener)
+            espDevice.connectWiFiDevice()
+          } else {
+            espDevice.connectToDevice()
+            EventBus.getDefault().register(connListener)
+          }
         } catch (e: Exception) {
           // Handle any exceptions during the start of scanning
           if (continuation.isActive) {

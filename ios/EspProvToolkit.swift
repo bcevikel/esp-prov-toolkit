@@ -59,6 +59,18 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   func createESPDevice(deviceName: String, transport: PTTransport, security: PTSecurity, proofOfPossession: String?, softAPPassword: String?, username: String?) throws -> NitroModules.Promise<PTResult> {
     return Promise.async{
       do{
+        // A SoftAP session never asks iOS to join a network: the phone is already on the
+        // device's network, joined by prefix or by the user in Settings.
+        if transport == .transportSoftap {
+          let device = SoftAPDevice(name: deviceName,
+                                    security: ESPSecurity(from: security),
+                                    transport: .softap,
+                                    proofOfPossession: proofOfPossession,
+                                    username: username,
+                                    softAPPassword: softAPPassword)
+          EspProvToolkit.storeDeviceEntry(device, withkey: deviceName)
+          return PTResult(success: true, error: nil)
+        }
         let device = try await ESPProvisionManager.shared.createESPDeviceAsync(deviceName: deviceName,
                                                                                transport: ESPTransport(from: transport),
                                                                                security: ESPSecurity(from: security),
@@ -111,11 +123,6 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
         let sessionStatus = try await device.connectAsync()
         return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil)
-        
-      } catch (ESPSessionError.softAPConnectionFailure){
-        // For some reason, the Espressif library throws this error, even if everything is ok
-        // So we have to ignore it and return a dont know status.
-        return PTSessionResult(success: true, status: PTSessionStatus.checkManually, error: nil)
         
       } catch(let sessionErr as ESPSessionError){
         return PTSessionResult(success: false, status: nil, error: Double(PTError(from: sessionErr).rawValue))
