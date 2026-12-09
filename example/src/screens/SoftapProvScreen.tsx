@@ -86,7 +86,11 @@ function WifiList({ wifiList, onWifiSelect }: WifiListProps) {
     [onWifiSelect]
   );
 
-  const keyExtractor = useCallback((item: PTWifiEntry) => item.ssid, []);
+  // One network can be listed once per access point, so the SSID alone repeats.
+  const keyExtractor = useCallback(
+    (item: PTWifiEntry, index: number) => `${item.ssid}|${item.bssid ?? ''}|${index}`,
+    []
+  );
 
   return (
     <FlatList
