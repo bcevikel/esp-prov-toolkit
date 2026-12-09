@@ -86,13 +86,26 @@ final class ResumeOnce: @unchecked Sendable {
   }
 }
 
+/// Answers the SDK's questions for credentials with none. Without a delegate the SDK never
+/// answers a connect when the device asks for a proof of possession or a user name that wasn't
+/// given; with this one, that connect fails instead.
+struct NoCredentialsDelegate: ESPDeviceConnectionDelegate {
+  func getProofOfPossesion(forDevice: ESPDevice, completionHandler: @escaping (String) -> Void) {
+    completionHandler("")
+  }
+
+  func getUsername(forDevice: ESPDevice, completionHandler: @escaping (String?) -> Void) {
+    completionHandler(nil)
+  }
+}
+
 extension ESPDevice {
   
   func connectAsync() async throws -> ESPSessionStatus {
     // Safety check so that resume NEVER gets called more than once.
     var hasResumed = false
     return try await withCheckedThrowingContinuation { continuation in
-      self.connect { espStatus in
+      self.connect(delegate: NoCredentialsDelegate()) { espStatus in
         // At this point, the call resolved and we need to resume
         guard !hasResumed else { return }
         hasResumed = true

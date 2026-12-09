@@ -24,7 +24,8 @@ final class SoftAPDevice: ESPDevice {
       super.connect(delegate: delegate, completionHandler: completionHandler)
       return
     }
-    self.delegate = delegate
+    // The SDK's own retries call connect without a delegate; never leave it without one.
+    self.delegate = delegate ?? NoCredentialsDelegate()
     if espSoftApTransport == nil {
       // Same base URL the SDK uses (ESPUtility.baseUrl).
       let baseUrl = Bundle.main.infoDictionary?["WifiBaseUrl"] as? String ?? "192.168.4.1:80"
