@@ -11,8 +11,12 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   
   static private func storeDeviceEntry(_ device : ESPDevice, withkey key: String){
     devicesLock.lock()
-    devices[key] = device;
+    let old = devices.updateValue(device, forKey: key)
     devicesLock.unlock()
+    // A replaced device can't be reached from JS any more: stop its connect's version requests.
+    if let old = old as? SoftAPDevice, old !== device {
+      old.cancelConnect()
+    }
   }
   
   // Due to a force unwrapping in EspProvision, we need to keep track if we are doing BLE Scan,
@@ -216,6 +220,8 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
     do{
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
       EspProvToolkit.noteDisconnect(device)
+      // A connect still asking for the version stops trying.
+      (device as? SoftAPDevice)?.cancelConnect()
       device.disconnect()
       return PTResult(success: true, error: nil, systemCode: nil, message: nil)
       
