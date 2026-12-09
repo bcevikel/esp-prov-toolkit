@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   FlatList,
   TextInput,
+  ScrollView,
 } from 'react-native';
 import {
   useSoftapProvisioning,
@@ -126,7 +127,8 @@ interface StepViewProps {
 // One step of the walk-through: an icon, or a spinner when there is none, and its text.
 function StepView({ icon, title, subtitle, children }: StepViewProps) {
   return (
-    <View style={styles.content}>
+    // Scrolls, so a long error never pushes the title and its code off the screen.
+    <ScrollView contentContainerStyle={styles.stepContent}>
       {icon ? (
         <Icon name={icon.name} size={64} color={icon.color} style={styles.icon} />
       ) : (
@@ -135,7 +137,7 @@ function StepView({ icon, title, subtitle, children }: StepViewProps) {
       <Text style={styles.title}>{title}</Text>
       {subtitle !== undefined && <Text style={styles.subtitle}>{subtitle}</Text>}
       {children}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -355,6 +357,12 @@ const styles = StyleSheet.create({
   },
   ssidValueMatched: {
     color: '#00C851',
+  },
+  stepContent: {
+    flexGrow: 1,
+    padding: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     flex: 1,
