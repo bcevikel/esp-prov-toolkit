@@ -65,8 +65,6 @@ object PrefixJoin {
   }
 
   suspend fun join(ctx: Context, prefix: String): PTJoinCallResult {
-    // A new join first ends the previous one; a pending one resolves LEFT.
-    leave(ctx, prefix)
     return suspendCancellableCoroutine { cont ->
       start(ctx, prefix) { result ->
         if (cont.isActive) cont.resume(result)
@@ -77,17 +75,29 @@ object PrefixJoin {
   private fun start(ctx: Context, prefix: String, done: (PTJoinCallResult) -> Unit) {
     // Refuse here too, instead of relying on the caller to check isSupported() first.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !isSupported(ctx)) {
+      // A new join ends the previous one, also when this one is refused.
+      leave(ctx, prefix)
       Log.d(TAG, "join refused: not supported (API ${Build.VERSION.SDK_INT})")
       done(PTJoinCallResult(false, null, PTExtendedError.JOIN_NOT_SUPPORTED.toDouble()))
       return
     }
     val cm = connectivity(ctx)
     val cb = makeCallback(ctx)
+    // A new join ends the previous one; a pending one resolves LEFT. The swap is one step:
+    // joins run on a thread pool, and two at once would otherwise both find nothing to end,
+    // and the second would drop the first without settling or unregistering it.
+    val oldCb: ConnectivityManager.NetworkCallback?
+    val oldNet: Network?
+    val oldPending: ((PTJoinCallResult) -> Unit)?
     synchronized(lock) {
+      oldCb = callback
+      oldNet = heldNetwork
+      oldPending = pending
       callback = cb
       pending = done
       heldNetwork = null
     }
+    release(cm, oldCb, oldNet, oldPending, prefix)
     Log.d(TAG, "join prefix=$prefix sdk=${Build.VERSION.SDK_INT}: requestNetwork")
     try {
       val specifier = WifiNetworkSpecifier.Builder()
@@ -258,10 +268,20 @@ object PrefixJoin {
       heldNetwork = null
       pending = null
     }
+    release(ctx?.let { connectivity(it) }, cb, net, p, prefix)
+  }
+
+  /** Ends a join already taken out of the state: unbinds, unregisters, resolves it LEFT. */
+  private fun release(
+    cm: ConnectivityManager?,
+    cb: ConnectivityManager.NetworkCallback?,
+    net: Network?,
+    p: ((PTJoinCallResult) -> Unit)?,
+    prefix: String
+  ) {
     if (cb == null && p == null) return
     Log.d(TAG, "leave prefix=$prefix held=$net pending=${p != null}")
-    if (ctx != null) {
-      val cm = connectivity(ctx)
+    if (cm != null) {
       if (net != null && cm.boundNetworkForProcess == net) {
         cm.bindProcessToNetwork(null)
       }
