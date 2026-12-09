@@ -131,66 +131,60 @@ allprojects {
 
 ### SoftAP Provisioning Example
 
+`useSoftapProvisioning` walks the user through SoftAP provisioning. It runs as one cancellable flow:
+
+1. **Starting:** asks for location if it wasn't asked yet (reading the Wi-Fi name needs it), and reads the current network. A phone already on a network that starts with `devicePrefix` goes straight to connecting, and that network is left to the phone.
+2. **Asking the system** (where `isJoinByPrefixSupported()`): `joinNetworkByPrefix(devicePrefix)`, and the user answers the system's prompt. A decline, "unavailable", an error, or no answer within `joinTimeoutMs` of the app being active falls back to step 3. The wait stops while a system dialog covers the app, since Android's dialog never answers when no device is found.
+3. **Join by hand:** the user joins the device's network in Settings; the hook reads the network every `pollIntervalMs` while the app is active and goes on once the phone is on it. `start()` asks the system again.
+4. **Connecting**, then **choosing a network** from the ones the device sees: `chooseNetwork(network)` picks one, `chooseNetwork(undefined)` goes back to the list, and `sendPassword(password)` sends it. The password is kept nowhere.
+5. **Provisioning**, then **success** or **failure**. A network the hook joined is left at the end, and on `cancel()`, failure and unmount. `start()` retries from the top.
+
 ```typescript
+import { Alert, Linking } from 'react-native';
 import { useSoftapProvisioning, PTSecurity } from 'react-native-esp-prov-toolkit';
 
-// Define your device prefix (e.g., "ESP_")
-const DEVICE_PREFIX = "ESP_";
-
-// Helper function to handle location permission denial
-const alertForLocationPermissions = () => {
-  Alert.alert(
-    'Location Permission',
-    'This app needs location services to work.',
-    [
-      { text: 'Settings', onPress: () => Linking.openSettings() },
-      { text: 'OK', style: 'default' }
-    ]
-  );
-};
-
 function ProvisionScreen() {
-  const {
-    provState: currentState,
-    provError,
-    wifiList,
-    provisionDevice,
-  } = useSoftapProvisioning(
-    10000, // scanInterval (ms)
-    10000, // promptTimeoutMs
-    DEVICE_PREFIX, // devicePrefix
-    PTSecurity.SECURITY_0, // security level
-    undefined, // username (optional)
-    undefined, // proofOfPossession (optional)
-    undefined, // softAPPassword (optional)
-    alertForLocationPermissions // onLocationPermDenied callback
-  );
+  const { state, currentNetwork, start, chooseNetwork, sendPassword, cancel } =
+    useSoftapProvisioning({
+      devicePrefix: 'PROV_',
+      security: PTSecurity.SECURITY_0,
+      // Optional: proofOfPossession, username, softAPPassword,
+      // joinByPrefix (default true), joinTimeoutMs (default 15000),
+      // pollIntervalMs (default 3000), autoStart (default true)
+      onLocationDenied: () =>
+        Alert.alert('Location', 'Location is needed to read the Wi-Fi name.', [
+          { text: 'Settings', onPress: () => Linking.openSettings() },
+          { text: 'OK' },
+        ]),
+    });
 
-  const handleProvision = async (ssid: string, password: string) => {
-    try {
-      await provisionDevice(ssid, password);
-      // Handle success
-    } catch (error) {
-      // Handle error
-    }
-  };
-
-  // Render different states based on currentState:
-  // - 'searching': Initial state, waiting for device
-  // - 'connecting': Connecting to device
-  // - 'connected': Connected, ready to provision
-  // - 'provisioning': Currently provisioning
-  // - 'success': Provisioning successful
-  // - 'failure': Provisioning failed
+  switch (state.step) {
+    case 'idle': // not started (autoStart: false), or cancelled: call start()
+    case 'starting': // asking for location, reading the network
+    case 'askingSystem': // the system's join prompt is up
+    case 'joinByHand': // join in Settings; state.canAskSystem: start() asks the system again
+    case 'connecting': // state.deviceName
+    case 'choosingNetwork': // state.networks; state.chosen: the network whose password comes next
+    case 'provisioning': // state.ssid
+    case 'success': // state.deviceName
+    case 'failure': // state.error: a PTException; start() retries
+  }
 }
 ```
 
-The provisioning process follows these steps:
+The example app's `SoftapProvScreen` is a full screen built on it.
+
+**Changed in 0.5.0:**
+- `useSoftapProvisioning` takes one options object instead of 9 positional parameters, and returns `{ state, currentNetwork, start, chooseNetwork, sendPassword, cancel }`. `provState`, `provError`, `provisionDevice`, `reset`, `deviceName`, `currentNetworkSSID` and `wifiList` are gone: they are in `state` now. `scanInterval` is `pollIntervalMs`; `promptTimeoutMs` is gone, as `onLocationDenied` is called once per start.
+- `useSoftAPDevice` and `useProvisionDevice` are removed. Use `getCurrentNetworkSSID()` and the device calls below directly.
+- New type exports: `SoftapProvisioningOptions`, `SoftapProvisioning`, `SoftapProvisioningState`.
+- `useLocationPermissions` is unchanged.
+
+Without the hook, the provisioning process follows these steps:
 1. Join the ESP device's SoftAP network: from your phone's WiFi settings, or with `joinNetworkByPrefix()` (see below). Since 0.5.0 the session never joins it by itself.
-2. The library will automatically detect and connect to the device
-3. Once connected, you can scan for available WiFi networks
-4. Select a network and provide credentials
-5. The device will be provisioned with the selected network
+2. Create the device and connect to it (`createESPDevice`, `connectToESPDevice`).
+3. Scan for the WiFi networks the device sees (`scanWifiListOfESPDevice`).
+4. Send the chosen network and its password (`provisionESPDevice`), then disconnect, and leave the network if you joined it.
 
 ## 📚 API Reference
 
