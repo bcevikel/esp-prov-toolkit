@@ -1,0 +1,310 @@
+import { AppState } from 'react-native';
+import {
+  PTError,
+  PTJoinStatus,
+  PTLocationAccess,
+  PTSessionStatus,
+  PTTransport,
+  type PTSecurity,
+  type PTWifiEntry,
+} from '../EspProvToolkit.types';
+import { PTException } from '../utils';
+import {
+  connectToESPDevice,
+  createESPDevice,
+  disconnectFromESPDevice,
+  getCurrentLocationStatus,
+  getCurrentNetworkSSID,
+  isJoinByPrefixSupported,
+  joinNetworkByPrefix,
+  leaveNetworkByPrefix,
+  provisionESPDevice,
+  registerLocationStatusCallback,
+  removeLocationStatusCallback,
+  requestLocationPermission,
+  scanWifiListOfESPDevice,
+} from '../index';
+import {
+  abortable,
+  isAborted,
+  pause,
+  untilActive,
+  withinActiveTime,
+  type Waiter,
+} from './waiting';
+
+// Where a SoftAP walk-through is. Each step but idle, success and failure waits on the phone,
+// the device or the user.
+export type SoftapProvisioningState =
+  // Nothing running: not started yet, or cancelled.
+  | { step: 'idle' }
+  // Asking for location (needed to read the Wi-Fi name) and reading the current network.
+  | { step: 'starting' }
+  // The system was asked to join the device's network and its answer hasn't come yet.
+  | { step: 'askingSystem' }
+  // The user joins the device's network in Settings; the walk-through goes on when the phone is on it.
+  | { step: 'joinByHand'; canAskSystem: boolean }
+  | { step: 'connecting'; deviceName: string }
+  // `chosen` is the network the user picked, whose password comes next; none: the list shows.
+  | {
+      step: 'choosingNetwork';
+      deviceName: string;
+      networks: PTWifiEntry[];
+      chosen?: PTWifiEntry;
+    }
+  | { step: 'provisioning'; deviceName: string; ssid: string }
+  | { step: 'success'; deviceName: string }
+  | { step: 'failure'; error: PTException };
+
+export interface Credentials {
+  ssid: string;
+  password: string;
+}
+
+export interface SoftapFlowOptions {
+  // The start of the device's network name, e.g. "PROV_".
+  devicePrefix: string;
+  security: PTSecurity;
+  proofOfPossession?: string;
+  username?: string;
+  softAPPassword?: string;
+  // Ask the system to join the device's network before falling back to Settings.
+  joinByPrefix: boolean;
+  // A join with no answer after this long, counted while the app is active, is given up.
+  joinTimeoutMs: number;
+  // How often the network is read while the user joins it in Settings.
+  pollIntervalMs: number;
+  // Location was denied: the Wi-Fi name can't be read, so the Settings way can't see the device.
+  onLocationDenied?: () => void;
+}
+
+export interface SoftapFlowIO {
+  report(state: SoftapProvisioningState): void;
+  // The user's network and password, given while choosingNetwork.
+  credentials: Waiter<Credentials>;
+}
+
+// The old walk-through waited this long before connecting, as the app is often just back from
+// Settings; kept until phone tests show it isn't needed.
+const CONNECT_SETTLE_MS = 500;
+// Location asked, and no answer after this long with the app active: no prompt is up, go on.
+const LOCATION_WAIT_MS = 10_000;
+
+// One walk-through, from finding the device's network to the device's Wi-Fi being set. Never
+// rejects: the outcome is reported. Aborting stops it, closes the session and leaves a network
+// it joined; nothing is reported after an abort.
+export async function runSoftapProvisioning(
+  options: SoftapFlowOptions,
+  io: SoftapFlowIO,
+  signal: AbortSignal
+): Promise<void> {
+  const { devicePrefix } = options;
+  let joinedByUs = false;
+  let sessionDevice: string | undefined;
+  let outcome: SoftapProvisioningState | undefined;
+  try {
+    io.report({ step: 'starting' });
+    await askForLocation(options, signal);
+
+    const found = await findDeviceNetwork(options, io, signal);
+    joinedByUs = found.joinedByUs;
+    const deviceName = found.name;
+
+    io.report({ step: 'connecting', deviceName });
+    await pause(CONNECT_SETTLE_MS, signal);
+    sessionDevice = deviceName;
+    await abortable(
+      signal,
+      createESPDevice(
+        deviceName,
+        PTTransport.TRANSPORT_SOFTAP,
+        options.security,
+        options.proofOfPossession,
+        options.softAPPassword,
+        options.username
+      )
+    );
+    const status = await abortable(signal, connectToESPDevice(deviceName));
+    if (status !== PTSessionStatus.CONNECTED) {
+      throw new PTException(PTError.SESSION_NOT_ESTABLISHED);
+    }
+    const networks = await abortable(
+      signal,
+      scanWifiListOfESPDevice(deviceName)
+    );
+
+    io.report({ step: 'choosingNetwork', deviceName, networks });
+    // The password goes straight into the call and is kept nowhere else.
+    const { ssid, password } = await io.credentials.wait(signal);
+    io.report({ step: 'provisioning', deviceName, ssid });
+    await abortable(signal, provisionESPDevice(deviceName, ssid, password));
+    outcome = { step: 'success', deviceName };
+  } catch (error) {
+    if (!signal.aborted && !isAborted(error)) {
+      outcome = { step: 'failure', error: asPTException(error) };
+    }
+  } finally {
+    // The device's network is left at the walk-through's end, after the password was sent:
+    // leaving earlier would take the phone off the device before it answered.
+    if (sessionDevice !== undefined) disconnectQuietly(sessionDevice);
+    if (joinedByUs) await leaveQuietly(devicePrefix);
+  }
+  if (outcome !== undefined && !signal.aborted) io.report(outcome);
+}
+
+// Finds the device's network: the one the phone is on, one the system joins, or one the user
+// joins in Settings.
+async function findDeviceNetwork(
+  options: SoftapFlowOptions,
+  io: SoftapFlowIO,
+  signal: AbortSignal
+): Promise<{ name: string; joinedByUs: boolean }> {
+  const { devicePrefix } = options;
+  // Already on the device's network, whoever joined it: nothing to ask, and nothing of ours to leave.
+  const current = await readNetworkName(signal);
+  if (isDeviceNetwork(current, devicePrefix)) {
+    return { name: current, joinedByUs: false };
+  }
+  const canAskSystem = options.joinByPrefix && isJoinByPrefixSupported();
+  if (canAskSystem) {
+    io.report({ step: 'askingSystem' });
+    const joined = await askSystemToJoin(options, signal);
+    if (joined !== undefined) return { name: joined, joinedByUs: true };
+  }
+  io.report({ step: 'joinByHand', canAskSystem });
+  return {
+    name: await waitForDeviceNetwork(options, signal),
+    joinedByUs: false,
+  };
+}
+
+// Asks the system once to join the device's network. Gives the network's name when the phone
+// joined it, and undefined after any other answer: declined, nothing found, an error, or no
+// answer in time.
+async function askSystemToJoin(
+  options: SoftapFlowOptions,
+  signal: AbortSignal
+): Promise<string | undefined> {
+  const { devicePrefix } = options;
+  let joined: string | undefined;
+  try {
+    // Android's dialog never answers when no device is found, even after its cancel button:
+    // only a leave ends the request, so a join with no answer is given up after a while.
+    const end = await withinActiveTime(
+      signal,
+      options.joinTimeoutMs,
+      joinNetworkByPrefix(devicePrefix)
+    );
+    if (end.answered && end.value.status === PTJoinStatus.JOINED) {
+      // Android can't always say the name; then the current network tells it.
+      const name = end.value.name ?? (await readNetworkName(signal));
+      if (isDeviceNetwork(name, devicePrefix)) joined = name;
+    }
+  } catch (error) {
+    if (isAborted(error)) throw error;
+    // Not supported (49) or refused by the system (50): the Settings way.
+  } finally {
+    // A join that didn't join leaves: that ends a pending request, closing Android's dialog,
+    // and removes the configuration iOS keeps.
+    if (joined === undefined) await leaveQuietly(devicePrefix);
+  }
+  return joined;
+}
+
+// Reads the network until the phone is on the device's, while the app is in front: the user
+// joins it in Settings and comes back.
+async function waitForDeviceNetwork(
+  options: SoftapFlowOptions,
+  signal: AbortSignal
+): Promise<string> {
+  for (;;) {
+    await untilActive(signal);
+    const name = await readNetworkName(signal);
+    if (isDeviceNetwork(name, options.devicePrefix)) return name;
+    await pause(options.pollIntervalMs, signal);
+  }
+}
+
+// Reading the Wi-Fi name needs location, so it is asked for first. Denied is not an end: the
+// system's join works without it.
+async function askForLocation(
+  options: SoftapFlowOptions,
+  signal: AbortSignal
+): Promise<void> {
+  try {
+    let access = getCurrentLocationStatus();
+    if (access === PTLocationAccess.NOT_DETERMINED) {
+      requestLocationPermission();
+      access = await waitForLocationAnswer(signal);
+    }
+    if (access === PTLocationAccess.DENIED) options.onLocationDenied?.();
+  } catch (error) {
+    if (isAborted(error)) throw error;
+    // The location calls failed: go on, the readings will tell.
+  }
+}
+
+async function waitForLocationAnswer(
+  signal: AbortSignal
+): Promise<PTLocationAccess> {
+  let callbackId: number | undefined;
+  let subscription: { remove(): void } | undefined;
+  try {
+    const answer = new Promise<PTLocationAccess>((resolve) => {
+      const take = (access: PTLocationAccess) => {
+        if (access !== PTLocationAccess.NOT_DETERMINED) resolve(access);
+      };
+      callbackId = registerLocationStatusCallback((access) => {
+        take(access);
+        return true;
+      });
+      // Android tells the answer when the app is back in front; read it then too.
+      subscription = AppState.addEventListener('change', (next) => {
+        if (next === 'active') take(getCurrentLocationStatus());
+      });
+    });
+    const end = await withinActiveTime(signal, LOCATION_WAIT_MS, answer);
+    return end.answered ? end.value : getCurrentLocationStatus();
+  } finally {
+    subscription?.remove();
+    if (callbackId !== undefined) removeLocationStatusCallback(callbackId);
+  }
+}
+
+// The current Wi-Fi name, or undefined when it can't be read (no Wi-Fi, no location).
+function readNetworkName(signal: AbortSignal): Promise<string | undefined> {
+  return abortable(
+    signal,
+    getCurrentNetworkSSID().catch(() => undefined)
+  );
+}
+
+function isDeviceNetwork(
+  name: string | undefined,
+  devicePrefix: string
+): name is string {
+  return name !== undefined && name.startsWith(devicePrefix);
+}
+
+function disconnectQuietly(deviceName: string): void {
+  try {
+    disconnectFromESPDevice(deviceName);
+  } catch {
+    // Already closed, or never opened.
+  }
+}
+
+async function leaveQuietly(devicePrefix: string): Promise<void> {
+  try {
+    await leaveNetworkByPrefix(devicePrefix);
+  } catch {
+    // Nothing joined to leave.
+  }
+}
+
+function asPTException(error: unknown): PTException {
+  if (error instanceof PTException) return error;
+  return new PTException(PTError.RUNTIME_UNKNOWN_ERROR, {
+    message: error instanceof Error ? error.message : String(error),
+  });
+}
