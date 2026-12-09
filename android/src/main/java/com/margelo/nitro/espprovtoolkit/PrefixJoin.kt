@@ -155,7 +155,7 @@ object PrefixJoin {
       } else false
     }
     if (!current) return
-    val bound = connectivity(ctx).bindProcessToNetwork(network)
+    val bound = bindWhileHeld(connectivity(ctx), network)
     Log.d(TAG, "onAvailable $network bound=$bound")
     // Before Android 12 the name isn't in the capabilities; read it from the connection now.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -225,8 +225,23 @@ object PrefixJoin {
     val net = synchronized(lock) { heldNetwork } ?: return
     val cm = connectivity(ctx)
     if (cm.boundNetworkForProcess == net) return
-    val bound = cm.bindProcessToNetwork(net)
+    val bound = bindWhileHeld(cm, net)
     Log.d(TAG, "rebind $net bound=$bound")
+  }
+
+  /**
+   * Binds the process to a held network. The bind runs outside the lock, so a leave can land
+   * between the check and the bind and find nothing bound to undo; check again after binding
+   * and undo it then. Otherwise all the app's traffic would go to a network that is gone.
+   */
+  private fun bindWhileHeld(cm: ConnectivityManager, network: Network): Boolean {
+    val bound = cm.bindProcessToNetwork(network)
+    val stillHeld = synchronized(lock) { heldNetwork == network }
+    if (!stillHeld && cm.boundNetworkForProcess == network) {
+      cm.bindProcessToNetwork(null)
+      return false
+    }
+    return bound
   }
 
   /** Withdraws the request and unbinds. A pending join resolves LEFT. Safe with nothing joined. */
