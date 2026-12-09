@@ -18,6 +18,10 @@ import java.lang.reflect.Field
  *
  * The version info is public; clearing it and the try counter are private fields of SDK 2.2.3,
  * read by reflection. If they can't be read, every event counts, as before.
+ *
+ * The 3 is a literal in the SDK, not a field this can read. If a later SDK tried fewer times,
+ * its own "connection failed" would be ignored and the connect would never end; see
+ * [stoppedTrying] for the fallback.
  */
 object SoftApConnectionEvents {
   private const val TAG = "EspProvToolkit"
@@ -37,13 +41,32 @@ object SoftApConnectionEvents {
     runCatching { versionInfoField?.set(device, null) }
   }
 
+  /** The device's try counter, or null when it can't be read. */
+  fun tries(device: ESPDevice): Int? =
+    triesField?.let { field -> runCatching { field.getInt(device) }.getOrNull() }
+
   fun isFor(device: ESPDevice, event: DeviceConnectionEvent): Boolean =
     when (event.eventType) {
       ESPConstants.EVENT_DEVICE_CONNECTED -> device.versionInfo != null
       ESPConstants.EVENT_DEVICE_CONNECTION_FAILED -> {
-        val tries = triesField?.let { field -> runCatching { field.getInt(device) }.getOrNull() }
+        val tries = tries(device)
         tries == null || tries >= SDK_TRIES
       }
       else -> true
     }
+
+  /**
+   * How long after an ignored "connection failed" to look again. One SDK 2.2.3 try takes at most
+   * a 5 s connect timeout plus a 100 ms pause, so a device still trying has counted on by then.
+   */
+  const val RECHECK_MS = 10_000L
+
+  /**
+   * The fallback for an ignored "connection failed": [RECHECK_MS] later, a try counter that has
+   * not moved since means the device stopped trying, so that event was its own last failure
+   * (an SDK that tries fewer than 3 times). With SDK 2.2.3 the device counts on, or its own
+   * failure at 3 has ended the connect already, so nothing changes there.
+   */
+  fun stoppedTrying(device: ESPDevice, triesAtEvent: Int?): Boolean =
+    triesAtEvent != null && tries(device) == triesAtEvent
 }

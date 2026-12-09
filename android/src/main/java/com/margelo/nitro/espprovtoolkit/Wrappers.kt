@@ -60,6 +60,8 @@ class Wrappers {
        fun onEvent(event : DeviceConnectionEvent)
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     // Devices whose connectWiFiDevice() registered an SDK network callback that is still
     // registered. The SDK keeps a reference only to the last one, and only its
     // disconnectDevice() unregisters it; Android refuses callbacks after about 100.
@@ -308,6 +310,8 @@ class Wrappers {
     = suspendCancellableCoroutine  { continuation ->
 
       val isSoftAP = espDevice.transportType == ESPConstants.TransportType.TRANSPORT_SOFTAP
+      // Events come on the bus's threads, the fallback below on main: settle only once.
+      val settled = AtomicBoolean(false)
       // Callback Object set up
       val connListener = object : EventListener {
         @Subscribe(threadMode = ThreadMode.ASYNC)
@@ -315,10 +319,22 @@ class Wrappers {
           // The bus carries every device's events: skip another device's late answer.
           if (isSoftAP && !SoftApConnectionEvents.isFor(espDevice, event)) {
             Log.d(TAG, "connection event ${event.eventType} of another device: ignored")
+            if (event.eventType == ESPConstants.EVENT_DEVICE_CONNECTION_FAILED) {
+              // Unless it was this device's own last failure, under an SDK that tries fewer times.
+              val triesAtEvent = SoftApConnectionEvents.tries(espDevice)
+              mainHandler.postDelayed({
+                if (SoftApConnectionEvents.stoppedTrying(espDevice, triesAtEvent) &&
+                  continuation.isActive && !settled.getAndSet(true)) {
+                  Log.w(TAG, "device stopped trying at $triesAtEvent tries: connection failed")
+                  EventBus.getDefault().unregister(this)
+                  continuation.resumeWithException(PTException(PTExtendedError.SOFTAP_CONNECTION_FAILURE))
+                }
+              }, SoftApConnectionEvents.RECHECK_MS)
+            }
             return
           }
           // Make sure cont is still active and not resumed earlier
-          if(continuation.isActive){
+          if(continuation.isActive && !settled.getAndSet(true)){
             // clean up the event registry
             EventBus.getDefault().unregister(this)
             // dispatch and return
@@ -370,7 +386,7 @@ class Wrappers {
         } catch (e: Exception) {
           // The listener would otherwise stay registered and wake on the next attempt's event.
           EventBus.getDefault().unregister(connListener)
-          if (continuation.isActive) {
+          if (continuation.isActive && !settled.getAndSet(true)) {
             continuation.resumeWithException(e)
           }
         }
