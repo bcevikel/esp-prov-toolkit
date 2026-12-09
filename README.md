@@ -133,11 +133,11 @@ allprojects {
 
 `useSoftapProvisioning` walks the user through SoftAP provisioning. It runs as one cancellable flow:
 
-1. **Starting:** asks for location if it wasn't asked yet (reading the Wi-Fi name needs it), and reads the current network. A phone already on a network that starts with `devicePrefix` goes straight to connecting, and that network is left to the phone.
+1. **Starting:** asks for location if it wasn't asked yet (reading the Wi-Fi name needs it), and reads the current network. A phone already on a network that starts with `devicePrefix` goes straight to connecting.
 2. **Asking the system** (where `isJoinByPrefixSupported()`): `joinNetworkByPrefix(devicePrefix)`, and the user answers the system's prompt. A decline, "unavailable", an error, or no answer within `joinTimeoutMs` of the app being active falls back to step 3. The wait stops while a system dialog covers the app, since Android's dialog never answers when no device is found.
 3. **Join by hand:** the user joins the device's network in Settings; the hook reads the network every `pollIntervalMs` while the app is active and goes on once the phone is on it. `start()` asks the system again.
 4. **Connecting**, then **choosing a network** from the ones the device sees: `chooseNetwork(network)` picks one, `chooseNetwork(undefined)` goes back to the list, and `sendPassword(password)` sends it. The password is kept nowhere.
-5. **Provisioning**, then **success** or **failure**. A network the hook joined is left at the end, and on `cancel()`, failure and unmount. `start()` retries from the top.
+5. **Provisioning**, then **success** or **failure**. When `joinByPrefix` is on and the phone supports it, `leaveNetworkByPrefix(devicePrefix)` runs at the end, on success, `cancel()`, failure and unmount, whoever joined: a join left over from a run whose app was killed is removed too (iOS keeps one for a day). It touches only the app's own joins: iOS removes only configurations this app added, and Android only withdraws its own request, so a network the user joined in Settings stays. It is never left earlier, as that would take the phone off the device mid-walk-through. `start()` retries from the top.
 
 ```typescript
 import { Alert, Linking } from 'react-native';

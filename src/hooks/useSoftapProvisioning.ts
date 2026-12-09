@@ -45,7 +45,7 @@ export interface SoftapProvisioning {
   // While a network is chosen: sends it with the password to the device. The password is kept
   // nowhere.
   sendPassword(password: string): void;
-  // Stops the walk-through: closes the session, leaves a network it joined, and goes to idle.
+  // Stops the walk-through: closes the session, leaves the device's network, and goes to idle.
   cancel(): void;
 }
 
@@ -64,8 +64,8 @@ interface Run {
 /**
  * Walks through SoftAP provisioning: gets the phone onto the device's network (the system asks
  * the user, or the user joins it in Settings), opens the session, lists the networks the device
- * sees, and sends the chosen one with its password. A network it joined is left at the end, and
- * on cancel, failure and unmount.
+ * sees, and sends the chosen one with its password. With join by prefix on, the device's network
+ * is left at the end, and on cancel, failure and unmount, whoever joined it.
  */
 export function useSoftapProvisioning(
   options: SoftapProvisioningOptions

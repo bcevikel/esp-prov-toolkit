@@ -133,7 +133,7 @@ async function settle(ms = 0) {
 }
 
 describe('runSoftapProvisioning', () => {
-  it('skips the join when the phone is already on the device network, and leaves nothing', async () => {
+  it('skips the join when the phone is already on the device network, and leaves it once done', async () => {
     network = DEVICE;
     const flow = startFlow();
     await settle(1000);
@@ -159,9 +159,25 @@ describe('runSoftapProvisioning', () => {
       'success',
     ]);
     expect(mockNative.disconnectFromESPDevice).toHaveBeenCalledWith(DEVICE);
-    expect(mockNative.leaveNetworkByPrefix).not.toHaveBeenCalled();
+    // A join left over from a run whose app was killed is left too.
+    expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledTimes(1);
+    expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledWith(PREFIX);
+    const provisioned =
+      mockNative.provisionESPDevice.mock.invocationCallOrder[0]!;
+    const left = mockNative.leaveNetworkByPrefix.mock.invocationCallOrder[0]!;
+    expect(left).toBeGreaterThan(provisioned);
     // The password is in no reported state.
     expect(JSON.stringify(flow.states)).not.toContain('secret');
+  });
+
+  it('leaves nothing when join by prefix is off', async () => {
+    network = DEVICE;
+    const flow = startFlow({ ...options, joinByPrefix: false });
+    await settle(1000);
+    flow.credentials.give({ ssid: HOME, password: 'secret' });
+    await flow.done;
+    expect(flow.last().step).toBe('success');
+    expect(mockNative.leaveNetworkByPrefix).not.toHaveBeenCalled();
   });
 
   it('joins by prefix, provisions, then leaves the joined network once done', async () => {
@@ -229,8 +245,8 @@ describe('runSoftapProvisioning', () => {
 
     flow.controller.abort();
     await flow.done;
-    // The user's own join is left to the phone.
-    expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledTimes(1);
+    // Left at the end too: it removes only the app's own joins, never the user's.
+    expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledTimes(2);
   });
 
   it('falls back to Settings after an iOS error or a refused request', async () => {
@@ -330,7 +346,8 @@ describe('runSoftapProvisioning', () => {
     await settle(0);
     flow.controller.abort();
     await flow.done;
-    expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledTimes(1);
+    // Once for the pending join, once at the walk-through's end.
+    expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledTimes(2);
     expect(flow.last().step).toBe('askingSystem');
   });
 

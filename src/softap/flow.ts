@@ -106,24 +106,21 @@ const CONNECT_SETTLE_MS = 500;
 const LOCATION_WAIT_MS = 10_000;
 
 // One walk-through, from finding the device's network to the device's Wi-Fi being set. Never
-// rejects: the outcome is reported. Aborting stops it, closes the session and leaves a network
-// it joined; nothing is reported after an abort.
+// rejects: the outcome is reported. Aborting stops it, closes the session and leaves the
+// device's network; nothing is reported after an abort.
 export async function runSoftapProvisioning(
   options: SoftapFlowOptions,
   io: SoftapFlowIO,
   signal: AbortSignal
 ): Promise<void> {
   const { devicePrefix } = options;
-  let joinedByUs = false;
   let sessionDevice: string | undefined;
   let outcome: SoftapProvisioningState | undefined;
   try {
     io.report({ step: 'starting' });
     await askForLocation(options, signal);
 
-    const found = await findDeviceNetwork(options, io, signal);
-    joinedByUs = found.joinedByUs;
-    const deviceName = found.name;
+    const deviceName = await findDeviceNetwork(options, io, signal);
 
     io.report({ step: 'connecting', deviceName });
     await pause(CONNECT_SETTLE_MS, signal);
@@ -162,7 +159,10 @@ export async function runSoftapProvisioning(
     // The device's network is left at the walk-through's end, after the password was sent:
     // leaving earlier would take the phone off the device before it answered.
     if (sessionDevice !== undefined) disconnectQuietly(sessionDevice);
-    if (joinedByUs) await leaveQuietly(devicePrefix);
+    // Left whoever joined: a join from a run whose app was killed has the phone on the device
+    // already, and would otherwise stay (iOS keeps it a day). Leave only touches the app's own
+    // joins: iOS removes only configurations this app added, Android only withdraws its request.
+    if (canJoinByPrefix(options)) await leaveQuietly(devicePrefix);
   }
   if (outcome !== undefined && !signal.aborted) io.report(outcome);
 }
@@ -173,27 +173,31 @@ async function findDeviceNetwork(
   options: SoftapFlowOptions,
   io: SoftapFlowIO,
   signal: AbortSignal
-): Promise<{ name: string; joinedByUs: boolean }> {
+): Promise<string> {
   const { devicePrefix } = options;
-  // Already on the device's network, whoever joined it: nothing to ask, and nothing of ours to leave.
+  // Already on the device's network, whoever joined it: nothing to ask. It is still left at
+  // the end, in case an earlier run of the app joined it.
   const current = await readNetworkName(signal);
-  if (isDeviceNetwork(current, devicePrefix)) {
-    return { name: current, joinedByUs: false };
-  }
-  const canAskSystem = options.joinByPrefix && isJoinByPrefixSupported();
+  if (isDeviceNetwork(current, devicePrefix)) return current;
+  const canAskSystem = canJoinByPrefix(options);
   let why: JoinFallback = { kind: 'not-asked' };
   if (canAskSystem) {
     io.report({ step: 'askingSystem' });
     const asked = await askSystemToJoin(options, signal);
-    if (asked.joined !== undefined)
-      return { name: asked.joined, joinedByUs: true };
+    if (asked.joined !== undefined) return asked.joined;
     why = asked.why;
   }
   io.report({ step: 'joinByHand', canAskSystem, why });
-  return {
-    name: await waitForDeviceNetwork(options, signal),
-    joinedByUs: false,
-  };
+  return waitForDeviceNetwork(options, signal);
+}
+
+// Join by prefix is on and this phone can do it.
+function canJoinByPrefix(options: SoftapFlowOptions): boolean {
+  try {
+    return options.joinByPrefix && isJoinByPrefixSupported();
+  } catch {
+    return false;
+  }
 }
 
 // Asks the system once to join the device's network. Gives the network's name when the phone
