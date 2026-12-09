@@ -500,14 +500,15 @@ class Wrappers {
       val respListener = object : ResponseListener{
         override fun onSuccess(returnData: ByteArray?) {
           if(continuation.isActive){
-            continuation.resume(data)
+            // The device's reply, not the bytes we sent.
+            continuation.resume(returnData)
           }
         }
 
         override fun onFailure(e: java.lang.Exception?) {
           if(continuation.isActive){
             // Throw our custom type by checking against known error messages
-            e?.let { continuation.resumeWithException(it) }
+            continuation.resumeWithException(e ?: PTException(PTExtendedError.SESSION_SEND_DATA_ERROR))
           }
         }
       }

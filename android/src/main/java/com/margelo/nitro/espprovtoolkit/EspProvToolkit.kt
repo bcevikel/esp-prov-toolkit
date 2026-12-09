@@ -287,7 +287,8 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
         // now try to encode the binary data to base64
         var respBase64 : String? = null
         try {
-          respBase64 = Base64.encodeToString(resp, Base64.DEFAULT)
+          // No line breaks, like iOS.
+          respBase64 = Base64.encodeToString(resp ?: ByteArray(0), Base64.NO_WRAP)
         } catch (e : Exception){
           return@async PTStringResult(false,null,
             PTExtendedError.RUNTIME_BAD_BASE64_DATA.toDouble())
