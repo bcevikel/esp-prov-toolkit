@@ -13,12 +13,14 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.espprovtoolkit.Wrappers
 import android.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 
 @DoNotStrip
 class EspProvToolkit : HybridEspProvToolkitSpec() {
   companion object{
     const val TAG = "EspProvToolkit"
-    var devices : MutableMap<String,ESPDevice> = mutableMapOf()
+    // Written and read from different threads.
+    val devices : MutableMap<String,ESPDevice> = ConcurrentHashMap()
   }
 
   private var locationHelper: LocationPermissionHelper? = null

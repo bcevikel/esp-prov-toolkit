@@ -4,11 +4,15 @@ import SystemConfiguration.CaptiveNetwork
 import NetworkExtension
 
 class EspProvToolkit: HybridEspProvToolkitSpec {
-  // Static dict to store EspDevice instances
+  // Static dict to store EspDevice instances. Calls come in on different threads: always
+  // hold the lock.
   private static var devices : [String : ESPDevice]  = [:];
+  private static let devicesLock = NSLock()
   
   static private func storeDeviceEntry(_ device : ESPDevice, withkey key: String){
+    devicesLock.lock()
     devices[key] = device;
+    devicesLock.unlock()
   }
   
   // Due to a force unwrapping in EspProvision, we need to keep track if we are doing BLE Scan,
@@ -16,7 +20,10 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   static private var isBLEScanActive : Bool = false;
   
   static private func getDeviceEntry(forKey key: String) throws -> ESPDevice{
-    guard let device = devices[key] else {
+    devicesLock.lock()
+    let entry = devices[key]
+    devicesLock.unlock()
+    guard let device = entry else {
       throw ESPRuntimeError.doesNotExistLocally
     }
     return device
