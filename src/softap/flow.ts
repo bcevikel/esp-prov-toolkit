@@ -5,6 +5,7 @@ import {
   PTLocationAccess,
   PTSessionStatus,
   PTTransport,
+  type PTJoinResult,
   type PTSecurity,
   type PTWifiEntry,
 } from '../EspProvToolkit.types';
@@ -43,7 +44,8 @@ export type SoftapProvisioningState =
   // The system was asked to join the device's network and its answer hasn't come yet.
   | { step: 'askingSystem' }
   // The user joins the device's network in Settings; the walk-through goes on when the phone is on it.
-  | { step: 'joinByHand'; canAskSystem: boolean }
+  // `why` says why the system's join didn't get the phone there.
+  | { step: 'joinByHand'; canAskSystem: boolean; why: JoinFallback }
   | { step: 'connecting'; deviceName: string }
   // `chosen` is the network the user picked, whose password comes next; none: the list shows.
   | {
@@ -55,6 +57,19 @@ export type SoftapProvisioningState =
   | { step: 'provisioning'; deviceName: string; ssid: string }
   | { step: 'success'; deviceName: string }
   | { step: 'failure'; error: PTException };
+
+// Why the walk-through asks the user to join in Settings.
+export type JoinFallback =
+  // The system wasn't asked: join by prefix is off, or the phone can't.
+  | { kind: 'not-asked' }
+  // The system answered without getting the phone onto a device's network: UNAVAILABLE,
+  // SYSTEM_ERROR (iOS's code in `systemCode`, for example 7 when the user cancelled), LEFT, or
+  // JOINED onto a network that isn't a device's.
+  | { kind: 'answered'; result: PTJoinResult }
+  // No answer within the join's time with the app active (Android, when no device is found).
+  | { kind: 'no-answer' }
+  // The call failed: not supported (49) or refused by the system (50).
+  | { kind: 'error'; error: PTException };
 
 export interface Credentials {
   ssid: string;
@@ -166,12 +181,15 @@ async function findDeviceNetwork(
     return { name: current, joinedByUs: false };
   }
   const canAskSystem = options.joinByPrefix && isJoinByPrefixSupported();
+  let why: JoinFallback = { kind: 'not-asked' };
   if (canAskSystem) {
     io.report({ step: 'askingSystem' });
-    const joined = await askSystemToJoin(options, signal);
-    if (joined !== undefined) return { name: joined, joinedByUs: true };
+    const asked = await askSystemToJoin(options, signal);
+    if (asked.joined !== undefined)
+      return { name: asked.joined, joinedByUs: true };
+    why = asked.why;
   }
-  io.report({ step: 'joinByHand', canAskSystem });
+  io.report({ step: 'joinByHand', canAskSystem, why });
   return {
     name: await waitForDeviceNetwork(options, signal),
     joinedByUs: false,
@@ -179,14 +197,17 @@ async function findDeviceNetwork(
 }
 
 // Asks the system once to join the device's network. Gives the network's name when the phone
-// joined it, and undefined after any other answer: declined, nothing found, an error, or no
-// answer in time.
+// joined it, and otherwise why not: declined, nothing found, an error, or no answer in time.
 async function askSystemToJoin(
   options: SoftapFlowOptions,
   signal: AbortSignal
-): Promise<string | undefined> {
+): Promise<
+  | { joined: string; why?: undefined }
+  | { joined?: undefined; why: JoinFallback }
+> {
   const { devicePrefix } = options;
   let joined: string | undefined;
+  let why: JoinFallback = { kind: 'no-answer' };
   try {
     // Android's dialog never answers when no device is found, even after its cancel button:
     // only a leave ends the request, so a join with no answer is given up after a while.
@@ -195,20 +216,24 @@ async function askSystemToJoin(
       options.joinTimeoutMs,
       joinNetworkByPrefix(devicePrefix)
     );
-    if (end.answered && end.value.status === PTJoinStatus.JOINED) {
-      // Android can't always say the name; then the current network tells it.
-      const name = end.value.name ?? (await readNetworkName(signal));
-      if (isDeviceNetwork(name, devicePrefix)) joined = name;
+    if (end.answered) {
+      why = { kind: 'answered', result: end.value };
+      if (end.value.status === PTJoinStatus.JOINED) {
+        // Android can't always say the name; then the current network tells it.
+        const name = end.value.name ?? (await readNetworkName(signal));
+        if (isDeviceNetwork(name, devicePrefix)) joined = name;
+      }
     }
   } catch (error) {
     if (isAborted(error)) throw error;
     // Not supported (49) or refused by the system (50): the Settings way.
+    why = { kind: 'error', error: asPTException(error) };
   } finally {
     // A join that didn't join leaves: that ends a pending request, closing Android's dialog,
     // and removes the configuration iOS keeps.
     if (joined === undefined) await leaveQuietly(devicePrefix);
   }
-  return joined;
+  return joined !== undefined ? { joined } : { why };
 }
 
 // Reads the network until the phone is on the device's, while the app is in front: the user

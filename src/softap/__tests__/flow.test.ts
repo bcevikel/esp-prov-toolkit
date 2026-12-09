@@ -67,7 +67,11 @@ function setAppState(next: 'active' | 'background' | 'inactive') {
 }
 
 let network: string | undefined;
-function answerJoin(result: { status: PTJoinStatus; name?: string }) {
+function answerJoin(result: {
+  status: PTJoinStatus;
+  name?: string;
+  systemCode?: number;
+}) {
   mockNative.joinNetworkByPrefix.mockResolvedValue({ success: true, result });
 }
 
@@ -201,7 +205,14 @@ describe('runSoftapProvisioning', () => {
     answerJoin({ status: PTJoinStatus.UNAVAILABLE });
     const flow = startFlow();
     await settle(0);
-    expect(flow.last()).toEqual({ step: 'joinByHand', canAskSystem: true });
+    expect(flow.last()).toEqual({
+      step: 'joinByHand',
+      canAskSystem: true,
+      why: {
+        kind: 'answered',
+        result: expect.objectContaining({ status: PTJoinStatus.UNAVAILABLE }),
+      },
+    });
     expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledTimes(1);
 
     // The user is in Settings: no readings count while the app is away.
@@ -223,10 +234,20 @@ describe('runSoftapProvisioning', () => {
   });
 
   it('falls back to Settings after an iOS error or a refused request', async () => {
-    answerJoin({ status: PTJoinStatus.SYSTEM_ERROR });
+    answerJoin({ status: PTJoinStatus.SYSTEM_ERROR, systemCode: 7 });
     let flow = startFlow();
     await settle(0);
-    expect(flow.last()).toEqual({ step: 'joinByHand', canAskSystem: true });
+    expect(flow.last()).toEqual({
+      step: 'joinByHand',
+      canAskSystem: true,
+      why: {
+        kind: 'answered',
+        result: expect.objectContaining({
+          status: PTJoinStatus.SYSTEM_ERROR,
+          systemCode: 7,
+        }),
+      },
+    });
     flow.controller.abort();
     await flow.done;
 
@@ -236,7 +257,14 @@ describe('runSoftapProvisioning', () => {
     });
     flow = startFlow();
     await settle(0);
-    expect(flow.last()).toEqual({ step: 'joinByHand', canAskSystem: true });
+    expect(flow.last()).toEqual({
+      step: 'joinByHand',
+      canAskSystem: true,
+      why: {
+        kind: 'error',
+        error: expect.objectContaining({ code: PTError.JOIN_FAILED }),
+      },
+    });
     flow.controller.abort();
     await flow.done;
   });
@@ -257,7 +285,11 @@ describe('runSoftapProvisioning', () => {
     await settle(14_000);
     expect(flow.last().step).toBe('askingSystem');
     await settle(1000);
-    expect(flow.last()).toEqual({ step: 'joinByHand', canAskSystem: true });
+    expect(flow.last()).toEqual({
+      step: 'joinByHand',
+      canAskSystem: true,
+      why: { kind: 'no-answer' },
+    });
     expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledTimes(1);
 
     flow.controller.abort();
@@ -269,7 +301,11 @@ describe('runSoftapProvisioning', () => {
     const flow = startFlow();
     await settle(0);
     expect(mockNative.joinNetworkByPrefix).not.toHaveBeenCalled();
-    expect(flow.last()).toEqual({ step: 'joinByHand', canAskSystem: false });
+    expect(flow.last()).toEqual({
+      step: 'joinByHand',
+      canAskSystem: false,
+      why: { kind: 'not-asked' },
+    });
     flow.controller.abort();
     await flow.done;
   });

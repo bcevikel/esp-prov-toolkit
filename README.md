@@ -163,6 +163,8 @@ function ProvisionScreen() {
     case 'starting': // asking for location, reading the network
     case 'askingSystem': // the system's join prompt is up
     case 'joinByHand': // join in Settings; state.canAskSystem: start() asks the system again
+      // state.why (JoinFallback): not-asked, no-answer, answered (the PTJoinResult, with iOS's
+      // systemCode, e.g. 7 when the user cancelled) or error (a PTException)
     case 'connecting': // state.deviceName
     case 'choosingNetwork': // state.networks; state.chosen: the network whose password comes next
     case 'provisioning': // state.ssid

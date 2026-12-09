@@ -235,6 +235,7 @@ export type { PTWifiEntry, PTDevice, PTJoinResult };
 export { useLocationPermissions };
 export { useSoftapProvisioning } from './hooks/useSoftapProvisioning';
 export type {
+  JoinFallback,
   SoftapProvisioning,
   SoftapProvisioningOptions,
   SoftapProvisioningState,
