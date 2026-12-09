@@ -34,6 +34,11 @@ import {
   type Waiter,
 } from './waiting';
 
+// The device a walk-through talks to. `deviceNameUnknown`: Android joined the device's network
+// but wouldn't say its name (no precise location); `deviceName` is then the prefix, a
+// placeholder, and must not be used as the device's identity.
+export type SoftapDeviceName = { deviceName: string; deviceNameUnknown?: true };
+
 // Where a SoftAP walk-through is. Each step but idle, success and failure waits on the phone,
 // the device or the user.
 export type SoftapProvisioningState =
@@ -46,16 +51,15 @@ export type SoftapProvisioningState =
   // The user joins the device's network in Settings; the walk-through goes on when the phone is on it.
   // `why` says why the system's join didn't get the phone there.
   | { step: 'joinByHand'; canAskSystem: boolean; why: JoinFallback }
-  | { step: 'connecting'; deviceName: string }
+  | ({ step: 'connecting' } & SoftapDeviceName)
   // `chosen` is the network the user picked, whose password comes next; none: the list shows.
-  | {
+  | ({
       step: 'choosingNetwork';
-      deviceName: string;
       networks: PTWifiEntry[];
       chosen?: PTWifiEntry;
-    }
-  | { step: 'provisioning'; deviceName: string; ssid: string }
-  | { step: 'success'; deviceName: string }
+    } & SoftapDeviceName)
+  | ({ step: 'provisioning'; ssid: string } & SoftapDeviceName)
+  | ({ step: 'success' } & SoftapDeviceName)
   | { step: 'failure'; error: PTException };
 
 // Why the walk-through asks the user to join in Settings.
@@ -120,9 +124,10 @@ export async function runSoftapProvisioning(
     io.report({ step: 'starting' });
     await askForLocation(options, signal);
 
-    const deviceName = await findDeviceNetwork(options, io, signal);
+    const device = await findDeviceNetwork(options, io, signal);
+    const { deviceName } = device;
 
-    io.report({ step: 'connecting', deviceName });
+    io.report({ step: 'connecting', ...device });
     await pause(CONNECT_SETTLE_MS, signal);
     sessionDevice = deviceName;
     await abortable(
@@ -145,12 +150,12 @@ export async function runSoftapProvisioning(
       scanWifiListOfESPDevice(deviceName)
     );
 
-    io.report({ step: 'choosingNetwork', deviceName, networks });
+    io.report({ step: 'choosingNetwork', ...device, networks });
     // The password goes straight into the call and is kept nowhere else.
     const { ssid, password } = await io.credentials.wait(signal);
-    io.report({ step: 'provisioning', deviceName, ssid });
+    io.report({ step: 'provisioning', ...device, ssid });
     await abortable(signal, provisionESPDevice(deviceName, ssid, password));
-    outcome = { step: 'success', deviceName };
+    outcome = { step: 'success', ...device };
   } catch (error) {
     if (!signal.aborted && !isAborted(error)) {
       outcome = { step: 'failure', error: asPTException(error) };
@@ -173,12 +178,12 @@ async function findDeviceNetwork(
   options: SoftapFlowOptions,
   io: SoftapFlowIO,
   signal: AbortSignal
-): Promise<string> {
+): Promise<SoftapDeviceName> {
   const { devicePrefix } = options;
   // Already on the device's network, whoever joined it: nothing to ask. It is still left at
   // the end, in case an earlier run of the app joined it.
   const current = await readNetworkName(signal);
-  if (isDeviceNetwork(current, devicePrefix)) return current;
+  if (isDeviceNetwork(current, devicePrefix)) return { deviceName: current };
   const canAskSystem = canJoinByPrefix(options);
   let why: JoinFallback = { kind: 'not-asked' };
   if (canAskSystem) {
@@ -188,7 +193,7 @@ async function findDeviceNetwork(
     why = asked.why;
   }
   io.report({ step: 'joinByHand', canAskSystem, why });
-  return waitForDeviceNetwork(options, signal);
+  return { deviceName: await waitForDeviceNetwork(options, signal) };
 }
 
 // Join by prefix is on and this phone can do it.
@@ -200,17 +205,17 @@ function canJoinByPrefix(options: SoftapFlowOptions): boolean {
   }
 }
 
-// Asks the system once to join the device's network. Gives the network's name when the phone
+// Asks the system once to join the device's network. Gives the device's name when the phone
 // joined it, and otherwise why not: declined, nothing found, an error, or no answer in time.
 async function askSystemToJoin(
   options: SoftapFlowOptions,
   signal: AbortSignal
 ): Promise<
-  | { joined: string; why?: undefined }
+  | { joined: SoftapDeviceName; why?: undefined }
   | { joined?: undefined; why: JoinFallback }
 > {
   const { devicePrefix } = options;
-  let joined: string | undefined;
+  let joined: SoftapDeviceName | undefined;
   let why: JoinFallback = { kind: 'no-answer' };
   try {
     // Android's dialog never answers when no device is found, even after its cancel button:
@@ -225,7 +230,14 @@ async function askSystemToJoin(
       if (end.value.status === PTJoinStatus.JOINED) {
         // Android can't always say the name; then the current network tells it.
         const name = end.value.name ?? (await readNetworkName(signal));
-        if (isDeviceNetwork(name, devicePrefix)) joined = name;
+        if (name === undefined) {
+          // Without precise location Android hides every name. Trust the join: its request
+          // matches only the prefix, and the session doesn't need the name. The prefix stands in.
+          joined = { deviceName: devicePrefix, deviceNameUnknown: true };
+        } else if (isDeviceNetwork(name, devicePrefix)) {
+          joined = { deviceName: name };
+        }
+        // A name that was read and doesn't match: not the device's network.
       }
     }
   } catch (error) {

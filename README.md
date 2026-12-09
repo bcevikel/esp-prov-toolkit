@@ -134,7 +134,8 @@ allprojects {
 `useSoftapProvisioning` walks the user through SoftAP provisioning. It runs as one cancellable flow:
 
 1. **Starting:** asks for location if it wasn't asked yet (reading the Wi-Fi name needs it), and reads the current network. A phone already on a network that starts with `devicePrefix` goes straight to connecting.
-2. **Asking the system** (where `isJoinByPrefixSupported()`): `joinNetworkByPrefix(devicePrefix)`, and the user answers the system's prompt. A decline, "unavailable", an error, or no answer within `joinTimeoutMs` of the app being active falls back to step 3. The wait stops while a system dialog covers the app, since Android's dialog never answers when no device is found.
+2. **Asking the system** (where `isJoinByPrefixSupported()`): `joinNetworkByPrefix(devicePrefix)`, and the user answers the system's prompt. A decline, "unavailable", an error, or no answer within `joinTimeoutMs` of the app being active falls back to step 3, and so does a join onto a network whose name was read and doesn't start with `devicePrefix`. The wait stops while a system dialog covers the app, since Android's dialog never answers when no device is found.
+   - **Name unknown (Android):** without precise location (location off, denied, or approximate only) Android hides every network name, so a join can't say which device it reached. The hook trusts the join, since the request matches only names that start with `devicePrefix` and the session doesn't need the name. `deviceName` is then `devicePrefix`, a placeholder, and the states that carry it also have `deviceNameUnknown: true`. Callers that use the device name as an identity (claiming the device, matching it in discovery) must not rely on it then, and should ask for precise location instead.
 3. **Join by hand:** the user joins the device's network in Settings; the hook reads the network every `pollIntervalMs` while the app is active and goes on once the phone is on it. `start()` asks the system again.
 4. **Connecting**, then **choosing a network** from the ones the device sees: `chooseNetwork(network)` picks one, `chooseNetwork(undefined)` goes back to the list, and `sendPassword(password)` sends it. The password is kept nowhere.
 5. **Provisioning**, then **success** or **failure**. When `joinByPrefix` is on and the phone supports it, `leaveNetworkByPrefix(devicePrefix)` runs at the end, on success, `cancel()`, failure and unmount, whoever joined: a join left over from a run whose app was killed is removed too (iOS keeps one for a day). It touches only the app's own joins: iOS removes only configurations this app added, and Android only withdraws its own request, so a network the user joined in Settings stays. It is never left earlier, as that would take the phone off the device mid-walk-through. `start()` retries from the top.
@@ -165,7 +166,7 @@ function ProvisionScreen() {
     case 'joinByHand': // join in Settings; state.canAskSystem: start() asks the system again
       // state.why (JoinFallback): not-asked, no-answer, answered (the PTJoinResult, with iOS's
       // systemCode, e.g. 7 when the user cancelled) or error (a PTException)
-    case 'connecting': // state.deviceName
+    case 'connecting': // state.deviceName; state.deviceNameUnknown: it is only the prefix
     case 'choosingNetwork': // state.networks; state.chosen: the network whose password comes next
     case 'provisioning': // state.ssid
     case 'success': // state.deviceName
@@ -179,7 +180,7 @@ The example app's `SoftapProvScreen` is a full screen built on it.
 **Changed in 0.5.0:**
 - `useSoftapProvisioning` takes one options object instead of 9 positional parameters, and returns `{ state, currentNetwork, start, chooseNetwork, sendPassword, cancel }`. `provState`, `provError`, `provisionDevice`, `reset`, `deviceName`, `currentNetworkSSID` and `wifiList` are gone: they are in `state` now. `scanInterval` is `pollIntervalMs`; `promptTimeoutMs` is gone, as `onLocationDenied` is called once per start.
 - `useSoftAPDevice` and `useProvisionDevice` are removed. Use `getCurrentNetworkSSID()` and the device calls below directly.
-- New type exports: `SoftapProvisioningOptions`, `SoftapProvisioning`, `SoftapProvisioningState`.
+- New type exports: `SoftapProvisioningOptions`, `SoftapProvisioning`, `SoftapProvisioningState`, `SoftapDeviceName`.
 - `useLocationPermissions` is unchanged.
 
 Without the hook, the provisioning process follows these steps:
@@ -239,7 +240,7 @@ leaveNetworkByPrefix(prefix: string): Promise<void>
 ```
 
 - **iOS:** `NEHotspotConfiguration(ssidPrefix:)`, kept for a day. Apply's answer only means "stored", so the toolkit then reads the current network every 300 ms until it matches (JOINED), the join is left (LEFT), or a native backstop of 2 minutes (UNAVAILABLE). An apply error is SYSTEM_ERROR with the raw `NEHotspotConfigurationError` code in `systemCode` (for example 7: the user said no; 11: unknown, also when no matching network is around). Code 13 (already associated) goes on to read the network.
-- **Android:** a network request with a prefix pattern and no internet capability. JOINED binds the whole process to the network, so the device's HTTP traffic goes there; `name` can be missing when Android won't say. Cancel, or nothing found, is UNAVAILABLE. A dialog that says "no device found" tells the app nothing: the request stays open until the app leaves.
+- **Android:** a network request with a prefix pattern and no internet capability. JOINED binds the whole process to the network, so the device's HTTP traffic goes there; `name` is missing when Android won't say (no precise location). Cancel, or nothing found, is UNAVAILABLE. A dialog that says "no device found" tells the app nothing: the request stays open until the app leaves.
 
 #### Connection Management
 ```typescript

@@ -217,6 +217,52 @@ describe('runSoftapProvisioning', () => {
     });
   });
 
+  it('trusts a join whose name Android hides, and says the name is unknown', async () => {
+    // Without precise location: no name in the answer, and the network can't be read.
+    answerJoin({ status: PTJoinStatus.JOINED });
+    network = undefined;
+    const flow = startFlow();
+    await settle(1000);
+    expect(flow.last()).toEqual({
+      step: 'choosingNetwork',
+      deviceName: PREFIX,
+      deviceNameUnknown: true,
+      networks: NETWORKS,
+    });
+    expect(mockNative.createESPDevice).toHaveBeenCalledWith(
+      PREFIX,
+      expect.anything(),
+      expect.anything(),
+      undefined,
+      undefined,
+      undefined
+    );
+    // The join is kept until the end.
+    expect(mockNative.leaveNetworkByPrefix).not.toHaveBeenCalled();
+
+    flow.credentials.give({ ssid: HOME, password: 'secret' });
+    await flow.done;
+    expect(flow.last()).toEqual({
+      step: 'success',
+      deviceName: PREFIX,
+      deviceNameUnknown: true,
+    });
+    expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not trust a join onto a network whose name was read and is not the device', async () => {
+    answerJoin({ status: PTJoinStatus.JOINED });
+    const flow = startFlow();
+    await settle(0);
+    expect(flow.last()).toMatchObject({
+      step: 'joinByHand',
+      why: { kind: 'answered' },
+    });
+    expect(mockNative.leaveNetworkByPrefix).toHaveBeenCalledTimes(1);
+    flow.controller.abort();
+    await flow.done;
+  });
+
   it('falls back to Settings after a declined join, and goes on once the phone is on the device', async () => {
     answerJoin({ status: PTJoinStatus.UNAVAILABLE });
     const flow = startFlow();

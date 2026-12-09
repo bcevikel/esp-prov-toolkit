@@ -236,6 +236,7 @@ export { useLocationPermissions };
 export { useSoftapProvisioning } from './hooks/useSoftapProvisioning';
 export type {
   JoinFallback,
+  SoftapDeviceName,
   SoftapProvisioning,
   SoftapProvisioningOptions,
   SoftapProvisioningState,

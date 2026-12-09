@@ -7,11 +7,12 @@ import {
   type Credentials,
   type SoftapFlowOptions,
   type JoinFallback,
+  type SoftapDeviceName,
   type SoftapProvisioningState,
 } from '../softap/flow';
 import { createWaiter, type Waiter } from '../softap/waiting';
 
-export type { JoinFallback, SoftapProvisioningState };
+export type { JoinFallback, SoftapDeviceName, SoftapProvisioningState };
 
 export interface SoftapProvisioningOptions {
   // The start of the device's network name, e.g. "PROV_".
