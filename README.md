@@ -116,9 +116,16 @@ allprojects {
 
 <!-- Needed for SSID monitoring and Wifi Scanning & Configuring -->
 <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+<!-- Android 12+ only shows the location dialog when both are asked -->
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+<!-- Joining the device's network, and the SDK's network callbacks -->
+<uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 ```
+
+3. Allow plain HTTP to the device (`192.168.4.1`). Espressif's SoftAP transport uses HTTP, and release builds refuse it by default; every request to the device then fails. Either set `android:usesCleartextTraffic="true"` on `<application>`, or allow the device's address in a network security config.
 
 ## 🚀 Basic Usage
 
@@ -179,7 +186,7 @@ function ProvisionScreen() {
 ```
 
 The provisioning process follows these steps:
-1. Connect to the ESP device's SoftAP network from your phone's WiFi settings
+1. Join the ESP device's SoftAP network: from your phone's WiFi settings, or with `joinNetworkByPrefix()` (see below). Since 0.5.0 the session never joins it by itself.
 2. The library will automatically detect and connect to the device
 3. Once connected, you can scan for available WiFi networks
 4. Select a network and provide credentials
@@ -215,15 +222,40 @@ doesESPDeviceExist(deviceName: string): boolean
 getESPDevice(deviceName: string): PTDevice | undefined
 ```
 
+#### Joining the device's network
+```typescript
+// Whether this phone can join a network by name prefix: iOS (not the simulator), and
+// Android 10+ except phones that keep two Wi-Fi connections at once.
+isJoinByPrefixSupported(): boolean
+
+// Asks the system once to join any network whose name starts with `prefix`, and resolves
+// with what the OS answered. No retries and no timeout: the caller decides both, and ends
+// a join it no longer wants with leaveNetworkByPrefix(). A new join first ends a pending
+// one, which resolves LEFT. Throws PTException JOIN_NOT_SUPPORTED (49) where
+// isJoinByPrefixSupported() is false, and JOIN_FAILED (50) when the system refuses the
+// request itself.
+joinNetworkByPrefix(prefix: string): Promise<PTJoinResult>
+
+// Ends a join: a pending one resolves LEFT. iOS removes every Wi-Fi configuration this app
+// added whose name starts with `prefix` (also after an app killed mid-join); Android
+// withdraws the request and unbinds the app from the network. Safe with nothing joined.
+leaveNetworkByPrefix(prefix: string): Promise<void>
+```
+
+- **iOS:** `NEHotspotConfiguration(ssidPrefix:)`, kept for a day. Apply's answer only means "stored", so the toolkit then reads the current network every 300 ms until it matches (JOINED), the join is left (LEFT), or a native backstop of 2 minutes (UNAVAILABLE). An apply error is SYSTEM_ERROR with the raw `NEHotspotConfigurationError` code in `systemCode` (for example 7: the user said no; 11: unknown, also when no matching network is around). Code 13 (already associated) goes on to read the network.
+- **Android:** a network request with a prefix pattern and no internet capability. JOINED binds the whole process to the network, so the device's HTTP traffic goes there; `name` can be missing when Android won't say. Cancel, or nothing found, is UNAVAILABLE. A dialog that says "no device found" tells the app nothing: the request stays open until the app leaves.
+
 #### Connection Management
 ```typescript
-// Connect to an ESP device
+// Connect to an ESP device and open its session. For SoftAP the phone must already be on
+// the device's network: since 0.5.0 it never asks the OS to join one.
 connectToESPDevice(deviceName: string): Promise<PTSessionStatus>
 
 // Disconnect from an ESP device
 disconnectFromESPDevice(deviceName: string): void
 
-// Check if session is established
+// Whether the device's session opened and was not closed since (a disconnect or a failed
+// connect closes it)
 isESPDeviceSessionEstablished(deviceName: string): boolean
 ```
 
@@ -239,7 +271,8 @@ provisionESPDevice(
   password: string
 ): Promise<PTProvisionStatus>
 
-// Get current network SSID
+// Get current network SSID. Throws PTException RUNTIME_UNKNOWN_ERROR (44) on both
+// platforms when the name can't be read (no Wi-Fi, or no location permission).
 getCurrentNetworkSSID(): Promise<string | undefined>
 
 // Get device's IPv4 address
@@ -279,8 +312,8 @@ enum PTTransport {
 
 enum PTSessionStatus {
   CONNECTED = 0,
-  DISCONNECTED = 1,
-  CHECK_MANUALLY = 2
+  CHECK_MANUALLY = 1, // deprecated: not returned since 0.5.0, a failed connect throws
+  DISCONNECTED = 2
 }
 
 enum PTProvisionStatus {
@@ -289,15 +322,34 @@ enum PTProvisionStatus {
 }
 
 enum PTLocationAccess {
-  DENIED = 0,
-  GRANTED = 1,
-  LIMITED = 2
+  GRANTED = 0,
+  DENIED = 1,
+  NOT_DETERMINED = 2
+}
+
+enum PTJoinStatus {
+  JOINED = 0,       // on a network whose name starts with the prefix; see name
+  UNAVAILABLE = 1,  // Android onUnavailable; iOS: the 2-minute backstop
+  SYSTEM_ERROR = 2, // iOS: apply failed; see systemCode
+  LEFT = 3          // ended by leaveNetworkByPrefix() or a new join
+}
+
+interface PTJoinResult {
+  status: PTJoinStatus;
+  name?: string;       // JOINED: the network's name, when the OS lets it be read
+  systemCode?: number; // SYSTEM_ERROR: the raw NEHotspotConfigurationError code
 }
 ```
 
 ### Error Handling
 
 All API functions throw `PTException` with specific error codes that can be translated to human-readable messages using `getErrorDescription(error: PTError): string`.
+
+`PTException` has:
+- `code`: the `PTError`. An error the toolkit doesn't know is `ESP_NATIVE_UNKNOWN_ERROR` (4).
+- `description`: `getErrorDescription(code)`.
+- `systemCode`: the OS's own error code behind it, when there is one. iOS only, for errors from the device's HTTP transport (for example -1001 timed out, -1004 can't connect).
+- `nativeMessage`: the native error's message, when there is one.
 
 ## 🚧 Current Status
 
