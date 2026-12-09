@@ -80,12 +80,10 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   }
   
   func stopSearchingForESPDevices() throws {
-    // Make sure we dont cancel while scan is not active
-    guard EspProvToolkit.isBLEScanActive else {
-      ESPProvisionManager.shared.stopESPDevicesSearch()
-      EspProvToolkit.isBLEScanActive = false
-      return
-    }
+    // Make sure we dont cancel while scan is not active: the SDK crashes before any search.
+    guard EspProvToolkit.isBLEScanActive else { return }
+    ESPProvisionManager.shared.stopESPDevicesSearch()
+    EspProvToolkit.isBLEScanActive = false
   }
   
   func createESPDevice(deviceName: String, transport: PTTransport, security: PTSecurity, proofOfPossession: String?, softAPPassword: String?, username: String?) throws -> NitroModules.Promise<PTResult> {
