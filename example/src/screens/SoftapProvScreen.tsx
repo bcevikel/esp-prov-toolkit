@@ -37,9 +37,11 @@ const openAppSettings = () => {
   }
 };
 
+// Android opens its Wi-Fi page. iOS has no public link to the Wi-Fi page ("App-Prefs:" is
+// private API): openSettings() opens this app's page in Settings, one step from Wi-Fi.
 const openWifiSettings = () => {
-  if (Platform.OS === 'ios') {
-    Linking.openURL('App-Prefs:root=WIFI');
+  if (Platform.OS === 'android') {
+    Linking.sendIntent('android.settings.WIFI_SETTINGS').catch(() => Linking.openSettings());
   } else {
     Linking.openSettings();
   }
