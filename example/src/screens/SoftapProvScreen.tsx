@@ -13,7 +13,9 @@ import {
 } from 'react-native';
 import {
   useSoftapProvisioning,
+  PTJoinStatus,
   PTSecurity,
+  type JoinFallback,
   type PTWifiEntry,
   type PTException,
 } from 'react-native-esp-prov-toolkit';
@@ -181,8 +183,33 @@ function PasswordStep({ network, onBack, onSend }: PasswordStepProps) {
   );
 }
 
+// Why the system's join didn't get the phone onto the device's network.
+function fallbackText(why: JoinFallback): string | undefined {
+  switch (why.kind) {
+    case 'not-asked':
+      return undefined;
+    case 'no-answer':
+      return 'The system gave no answer in time.';
+    case 'error':
+      return `The join failed: ${errorText(why.error)}`;
+    case 'answered': {
+      const { status, name, systemCode } = why.result;
+      const code = systemCode !== undefined ? `, system code ${systemCode}` : '';
+      const joined = name !== undefined ? ` (${name})` : '';
+      return `The system answered ${PTJoinStatus[status]}${joined}${code}.`;
+    }
+  }
+}
+
 function errorText(error: PTException): string {
-  return `${error.description} (code ${error.code})`;
+  // The OS's own code and message say why, for example -1004 "could not connect" on iOS.
+  const native = [
+    error.systemCode !== undefined ? `system code ${error.systemCode}` : '',
+    error.nativeMessage ?? '',
+  ].filter(part => part !== '');
+  return (
+    `${error.description} (code ${error.code})` + (native.length ? `\n${native.join('\n')}` : '')
+  );
 }
 
 export function SoftapProvScreen() {
@@ -228,9 +255,10 @@ export function SoftapProvScreen() {
             icon={{ name: 'wifi', color: '#007AFF' }}
             title="Connect to Device"
             subtitle={
-              Platform.OS === 'ios'
+              (Platform.OS === 'ios'
                 ? `In Settings, open Wi-Fi and join the network that starts with "${DEVICE_PREFIX}", then come back.`
-                : `Join the network that starts with "${DEVICE_PREFIX}" in your phone's Wi-Fi settings, then come back.`
+                : `Join the network that starts with "${DEVICE_PREFIX}" in your phone's Wi-Fi settings, then come back.`) +
+              (fallbackText(state.why) !== undefined ? `\n\n${fallbackText(state.why)}` : '')
             }
           >
             <Button title="Open WiFi Settings" onPress={openWifiSettings} />
