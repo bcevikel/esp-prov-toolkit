@@ -20,9 +20,6 @@ class LocationHelper : NSObject, CLLocationManagerDelegate{
   let locationManager = CLLocationManager()
 
   
-  /// Internal state of location services access
-  private var acccessState : PTLocationAccess = .notDetermined;
-  
   /// A store for callbacks
   private var callbackList : [Int : LocationCallback] = [:]
   private var callbackCount : Int = 0
@@ -34,8 +31,23 @@ class LocationHelper : NSObject, CLLocationManagerDelegate{
 
   }
   
+  /// Read from the manager each time: a stored copy only filled by the delegate callback, which
+  /// comes later, read "not determined" on the first call after launch whatever the permission.
   func getCurrentLocationAcces() -> PTLocationAccess{
-    return acccessState
+    return LocationHelper.access(of: locationManager.authorizationStatus)
+  }
+
+  private static func access(of status: CLAuthorizationStatus) -> PTLocationAccess {
+    switch status {
+    case .notDetermined:
+      return .notDetermined
+    case .restricted, .denied:
+      return .denied
+    case .authorizedWhenInUse, .authorizedAlways:
+      return .granted
+    @unknown default:
+      return .notDetermined
+    }
   }
   
   func registerLocationCallback(callback : @escaping LocationCallback) -> Int{
@@ -53,7 +65,7 @@ class LocationHelper : NSObject, CLLocationManagerDelegate{
   }
   
   func requestLocationPermission() {
-    switch acccessState {
+    switch getCurrentLocationAcces() {
     case .granted:
       return
     case .denied:
@@ -88,21 +100,7 @@ class LocationHelper : NSObject, CLLocationManagerDelegate{
   }
   
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-      let status = manager.authorizationStatus
-
-      // Handle the different authorization statuses
-      switch status {
-      case .notDetermined:
-        acccessState = .notDetermined
-      case .restricted, .denied:
-        acccessState = .denied
-      case .authorizedWhenInUse, .authorizedAlways:
-        acccessState = .granted
-      @unknown default:
-        acccessState = .notDetermined
-      }
-      
-      authStateChangeCallback(newState: acccessState)
+      authStateChangeCallback(newState: LocationHelper.access(of: manager.authorizationStatus))
   }
   
   func requestLocation(){
