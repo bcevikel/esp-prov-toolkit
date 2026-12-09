@@ -233,8 +233,6 @@ export type { PTWifiEntry, PTDevice, PTJoinResult };
 
 // export hooks
 export { useLocationPermissions };
-export { useSoftAPDevice } from './hooks/useSoftAPDevice';
-export { useProvisionDevice } from './hooks/useProvisionDevice';
 export { useSoftapProvisioning } from './hooks/useSoftapProvisioning';
 export type {
   SoftapProvisioning,
