@@ -19,6 +19,31 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   // because if you call stop search while you are not searching, it will crash.
   static private var isBLEScanActive : Bool = false;
   
+  // Devices whose session opened and was not closed since. The SDK's own check still says yes
+  // after a SoftAP disconnect (that only removes a Wi-Fi configuration).
+  private static var openSessions = Set<ObjectIdentifier>()
+
+  static private func setSessionOpen(_ device: ESPDevice, _ open: Bool) {
+    devicesLock.lock()
+    if open {
+      openSessions.insert(ObjectIdentifier(device))
+    } else {
+      openSessions.remove(ObjectIdentifier(device))
+    }
+    devicesLock.unlock()
+  }
+
+  static private func isSessionOpen(_ device: ESPDevice) -> Bool {
+    devicesLock.lock()
+    defer { devicesLock.unlock() }
+    return openSessions.contains(ObjectIdentifier(device))
+  }
+
+  static private func isConnected(_ status: ESPSessionStatus) -> Bool {
+    if case .connected = status { return true }
+    return false
+  }
+
   static private func getDeviceEntry(forKey key: String) throws -> ESPDevice{
     devicesLock.lock()
     let entry = devices[key]
@@ -128,7 +153,10 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
     return Promise.async{
       do{
         let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
+        // Closed until this connect succeeds; a failure leaves it closed.
+        EspProvToolkit.setSessionOpen(device, false)
         let sessionStatus = try await device.connectAsync()
+        EspProvToolkit.setSessionOpen(device, EspProvToolkit.isConnected(sessionStatus))
         return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil)
         
       } catch(let sessionErr as ESPSessionError){
@@ -143,6 +171,7 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   func disconnectFromESPDevice(deviceName: String) throws -> PTResult {
     do{
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
+      EspProvToolkit.setSessionOpen(device, false)
       device.disconnect()
       return PTResult(success: true, error: nil)
       
@@ -156,7 +185,9 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
       do{
         let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
         
+        EspProvToolkit.setSessionOpen(device, false)
         let sessionStatus = try await device.initialiseSessionAsync(sessionPath: nil)
+        EspProvToolkit.setSessionOpen(device, EspProvToolkit.isConnected(sessionStatus))
         return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil)
       } catch(let sessionError as ESPSessionError){
         return PTSessionResult(success: false, status: nil, error: Double(PTError(from: sessionError).rawValue))
@@ -180,11 +211,10 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
       }
     }
   }
-  // fix this, the return struct is not true
   func isESPDeviceSessionEstablished(deviceName: String) throws -> PTBooleanResult {
     do{
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
-      return PTBooleanResult(success: true, result: device.isSessionEstablished(), error: nil)
+      return PTBooleanResult(success: true, result: EspProvToolkit.isSessionOpen(device), error: nil)
     } catch (let rtimeError as ESPRuntimeError){
       return PTBooleanResult(success: false, result: nil, error: Double(PTError(from: rtimeError).rawValue))
     }
@@ -291,7 +321,7 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
           name: device.name,
           security: PTSecurity(from: device.security),
           transport: PTTransport(from: device.transport),
-          connected: device.isSessionEstablished(),
+          connected: EspProvToolkit.isSessionOpen(device),
           username: device.username,
           versionInfo: versionStr,
           capabilities: device.capabilities,

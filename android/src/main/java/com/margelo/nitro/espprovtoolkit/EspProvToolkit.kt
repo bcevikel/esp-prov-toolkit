@@ -13,6 +13,8 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.espprovtoolkit.Wrappers
 import android.util.Base64
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 @DoNotStrip
@@ -21,6 +23,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
     const val TAG = "EspProvToolkit"
     // Written and read from different threads.
     val devices : MutableMap<String,ESPDevice> = ConcurrentHashMap()
+    // Devices whose session opened and was not closed since: the SDK has no such check.
+    private val openSessions: MutableSet<ESPDevice> =
+      Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
   }
 
   private var locationHelper: LocationPermissionHelper? = null
@@ -199,6 +204,8 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
    return Promise.async {
      try {
        val device = getDevice(deviceName)
+       // Closed until this connect succeeds; a failure leaves it closed.
+       openSessions.remove(device)
        // first connect, check, then init session
        val connStatus = Wrappers.connectEspDevice(device)
        if(connStatus == PTSessionStatus.DISCONNECTED){
@@ -210,6 +217,7 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
          return@async PTSessionResult(true, PTSessionStatus.DISCONNECTED,null)
        }
        // everything OK if we reached here
+       openSessions.add(device)
        return@async PTSessionResult(true,PTSessionStatus.CONNECTED,null)
      } catch (e : Exception){
        return@async PTSessionResult(false,null, handleExceptions(e).toDouble())
@@ -221,6 +229,7 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
     try {
         val device = getDevice(deviceName)
         // Also unregisters the SDK's network callback and unbinds the whole process.
+        openSessions.remove(device)
         device.disconnectDevice()
         Wrappers.forgetSdkWifiCallback(device)
         return PTResult(true,null)
@@ -249,8 +258,7 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
   override fun isESPDeviceSessionEstablished(deviceName: String): PTBooleanResult {
     try {
       val device = getDevice(deviceName)
-      // This is a workaround - the ios version is similiar doesnt actually check conn
-      val result = device.deviceCapabilities.isNotEmpty()
+      val result = openSessions.contains(device)
       return PTBooleanResult(true,result,null)
     } catch (e : Exception){
       return PTBooleanResult(false,null,handleExceptions(e).toDouble())
