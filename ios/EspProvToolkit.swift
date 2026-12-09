@@ -12,6 +12,13 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   static private func storeDeviceEntry(_ device : ESPDevice, withkey key: String){
     devicesLock.lock()
     let old = devices.updateValue(device, forKey: key)
+    if let old = old, old !== device {
+      // The replaced device is dropped: its session is no longer ours. Left in the set, a later
+      // object at the same address would read open. Counting a disconnect also keeps a connect
+      // of it still running from marking it open again.
+      openSessions.remove(ObjectIdentifier(old))
+      disconnects[ObjectIdentifier(old), default: 0] += 1
+    }
     devicesLock.unlock()
     // A replaced device can't be reached from JS any more: stop its connect's version requests.
     if let old = old as? SoftAPDevice, old !== device {
