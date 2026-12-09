@@ -185,6 +185,28 @@ function PasswordStep({ network, onBack, onSend }: PasswordStepProps) {
   );
 }
 
+// NEHotspotConfigurationError codes, as Apple's NetworkExtension header names them.
+const IOS_JOIN_ERRORS: Record<number, string> = {
+  0: 'invalid',
+  1: 'invalid SSID',
+  2: 'invalid WPA passphrase',
+  3: 'invalid WEP passphrase',
+  4: 'invalid EAP settings',
+  5: 'invalid Hotspot 2.0 settings',
+  6: 'invalid Hotspot 2.0 domain name',
+  7: 'user denied',
+  8: 'internal',
+  9: 'pending',
+  10: 'system configuration',
+  11: 'unknown',
+  12: 'join once not supported',
+  13: 'already associated',
+  14: 'app not in foreground',
+  15: 'invalid SSID prefix',
+  16: 'user unauthorized',
+  17: 'system denied',
+};
+
 // Why the system's join didn't get the phone onto the device's network.
 function fallbackText(why: JoinFallback): string | undefined {
   switch (why.kind) {
@@ -196,7 +218,11 @@ function fallbackText(why: JoinFallback): string | undefined {
       return `The join failed: ${errorText(why.error)}`;
     case 'answered': {
       const { status, name, systemCode } = why.result;
-      const code = systemCode !== undefined ? `, system code ${systemCode}` : '';
+      const meaning = systemCode !== undefined ? IOS_JOIN_ERRORS[systemCode] : undefined;
+      const code =
+        systemCode !== undefined
+          ? `, system code ${systemCode}${meaning !== undefined ? ` (${meaning})` : ''}`
+          : '';
       const joined = name !== undefined ? ` (${name})` : '';
       return `The system answered ${PTJoinStatus[status]}${joined}${code}.`;
     }
@@ -381,6 +407,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   subtitle: {
+    // Full width, so every line wraps inside the screen instead of running off its edge.
+    alignSelf: 'stretch',
     fontSize: 16,
     color: '#666',
     textAlign: 'center',
