@@ -67,8 +67,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
         // Try to get code from known list of messages
         val errorCode = e.message?.let { PTExtendedError.fromDescription(it) }
         errorCode?.let { return  errorCode }
-        Log.e(TAG,"Unhandled exception forwarded to native layer with desc : ${e.message} ")
-        throw e
+        // An error the toolkit doesn't know: give it a code, instead of rethrowing it without one.
+        Log.e(TAG,"Unknown native error: $e")
+        PTExtendedError.ESP_NATIVE_UNKNOWN_ERROR
       }
     }
   }

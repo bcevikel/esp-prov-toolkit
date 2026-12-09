@@ -72,9 +72,8 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         
         return PTSearchResult(success: true, deviceNames: deviceNames, error: nil)
         
-      } catch let error as ESPDeviceCSSError {
-        // propagate this error via our return interface
-        return PTSearchResult(success: false, deviceNames: nil, error: Double(PTError(from: error).rawValue))
+      } catch {
+        return PTSearchResult(success: false, deviceNames: nil, error: PTError.code(of: error))
       }
     }
   }
@@ -110,8 +109,8 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         EspProvToolkit.storeDeviceEntry(device, withkey: deviceName)
         return PTResult(success: true, error: nil)
         
-      } catch (let error as ESPDeviceCSSError){
-        return PTResult(success: false, error: Double(PTError(from: error).rawValue))
+      } catch {
+        return PTResult(success: false, error: PTError.code(of: error))
       }
       
     }
@@ -138,10 +137,8 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         }
         return PTWifiScanResult(success: true, networks: jsWifiList, error: nil)
         
-      } catch (let scanError as ESPWiFiScanError){
-        return PTWifiScanResult(success: false, networks: nil, error: Double(PTError(from: scanError).rawValue))
-      } catch (let rtimeError as ESPRuntimeError){
-        return PTWifiScanResult(success: false, networks: nil, error: Double(PTError(from: rtimeError).rawValue))
+      } catch {
+        return PTWifiScanResult(success: false, networks: nil, error: PTError.code(of: error))
       }
       
     }
@@ -157,11 +154,8 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         EspProvToolkit.setSessionOpen(device, EspProvToolkit.isConnected(sessionStatus))
         return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil)
         
-      } catch(let sessionErr as ESPSessionError){
-        return PTSessionResult(success: false, status: nil, error: Double(PTError(from: sessionErr).rawValue))
-        
-      } catch (let rtimeError as ESPRuntimeError){
-        return PTSessionResult(success: false, status: nil, error: Double(PTError(from: rtimeError).rawValue))
+      } catch {
+        return PTSessionResult(success: false, status: nil, error: PTError.code(of: error))
       }
     }
   }
@@ -173,8 +167,8 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
       device.disconnect()
       return PTResult(success: true, error: nil)
       
-    } catch(let rtimeError as ESPRuntimeError){
-      return PTResult(success: false, error: Double(PTError(from: rtimeError).rawValue))
+    } catch {
+      return PTResult(success: false, error: PTError.code(of: error))
     }
   }
   
@@ -187,11 +181,10 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         let sessionStatus = try await device.initialiseSessionAsync(sessionPath: nil)
         EspProvToolkit.setSessionOpen(device, EspProvToolkit.isConnected(sessionStatus))
         return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil)
-      } catch(let sessionError as ESPSessionError){
-        return PTSessionResult(success: false, status: nil, error: Double(PTError(from: sessionError).rawValue))
-      } catch(let rtimeError as ESPRuntimeError){
-        return PTSessionResult(success: false, status: nil, error: Double(PTError(from: rtimeError).rawValue))
-      }    }
+      } catch {
+        return PTSessionResult(success: false, status: nil, error: PTError.code(of: error))
+      }
+    }
   }
   
   func provisionESPDevice(deviceName: String, ssid: String, password: String) throws -> NitroModules.Promise<PTProvisionResult> {
@@ -202,10 +195,8 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         _ = try await device.provisionAsync(ssid: ssid, passcode: password)
         return PTProvisionResult(success: true, error: nil)
       }
-      catch(let provError as ESPProvisionError){
-        return PTProvisionResult(success: false, error: Double(PTError(from: provError).rawValue))
-      } catch (let rtimeError as ESPRuntimeError){
-        return PTProvisionResult(success: false, error: Double(PTError(from: rtimeError).rawValue))
+      catch {
+        return PTProvisionResult(success: false, error: PTError.code(of: error))
       }
     }
   }
@@ -213,8 +204,8 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
     do{
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
       return PTBooleanResult(success: true, result: EspProvToolkit.isSessionOpen(device), error: nil)
-    } catch (let rtimeError as ESPRuntimeError){
-      return PTBooleanResult(success: false, result: nil, error: Double(PTError(from: rtimeError).rawValue))
+    } catch {
+      return PTBooleanResult(success: false, result: nil, error: PTError.code(of: error))
     }
   }
   
@@ -231,10 +222,8 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         let resp_base64 = response.base64EncodedString()
         return PTStringResult(success: true, str: resp_base64, error: nil)
 
-      } catch (let sessionError as ESPSessionError){
-        return PTStringResult(success: false, str: nil, error: Double(PTError(from : sessionError).rawValue))
-      } catch (let rtimeError as ESPRuntimeError){
-        return PTStringResult(success: false, str: nil, error: Double(PTError(from: rtimeError).rawValue))
+      } catch {
+        return PTStringResult(success: false, str: nil, error: PTError.code(of: error))
       }
     }
   }

@@ -73,25 +73,14 @@ extension ESPTransport{
 
 
 extension PTError {
-  init(from cssError: ESPDeviceCSSError) {
-    self = PTError(rawValue: Int32(cssError.code))!
-
-  }
-  
-  init(from sessionError: ESPSessionError){
-    self = PTError(rawValue: Int32(sessionError.code))!
-  }
-  
-  init(from provErr : ESPProvisionError){
-    self = PTError(rawValue : Int32(provErr.code))!
-  }
-  
-  init(from wifiErr : ESPWiFiScanError){
-    self = PTError(rawValue : Int32(wifiErr.code))!
-  }
-  
-  init(from rtimeErr : ESPRuntimeError){
-    self = PTError(rawValue : Int32(rtimeErr.code))!
+  /// The code of any error a call ends with: the SDK's errors and the toolkit's own keep theirs,
+  /// anything else is ESP_NATIVE_UNKNOWN_ERROR instead of a rejection without a code.
+  static func code(of error: Error) -> Double {
+    if let espError = error as? ESPError, espError.code > 0 {
+      return Double(espError.code)
+    }
+    NSLog("EspProvToolkit: unknown native error: %@", String(describing: error))
+    return Double(PTError.espNativeUnknownError.rawValue)
   }
 }
 
