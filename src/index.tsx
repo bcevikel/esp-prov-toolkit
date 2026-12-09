@@ -19,13 +19,25 @@ import { useLocationPermissions } from './hooks/useLocationPermissions';
 const EspProvToolkitHybridObject =
   NitroModules.createHybridObject<EspProvToolkit>('EspProvToolkit');
 
-async function handleError<T>(
-  promise: Promise<{ success: boolean; error?: number } & T>
-): Promise<T> {
-  const result = await promise;
+interface NativeAnswer {
+  success: boolean;
+  error?: number;
+  systemCode?: number;
+  message?: string;
+}
+
+function throwIfFailed(result: NativeAnswer): void {
   if (!result.success && result.error) {
-    throw new PTException(result.error as PTError);
+    throw new PTException(result.error as PTError, {
+      systemCode: result.systemCode,
+      message: result.message,
+    });
   }
+}
+
+async function handleError<T>(promise: Promise<NativeAnswer & T>): Promise<T> {
+  const result = await promise;
+  throwIfFailed(result);
   return result as T;
 }
 
@@ -100,10 +112,7 @@ export async function connectToESPDevice(
 }
 
 export function disconnectFromESPDevice(deviceName: string): void {
-  const result = EspProvToolkitHybridObject.disconnectFromESPDevice(deviceName);
-  if (!result.success && result.error) {
-    throw new PTException(result.error);
-  }
+  throwIfFailed(EspProvToolkitHybridObject.disconnectFromESPDevice(deviceName));
 }
 
 export async function provisionESPDevice(
@@ -227,4 +236,5 @@ export { useLocationPermissions };
 export { useSoftAPDevice } from './hooks/useSoftAPDevice';
 export { useProvisionDevice } from './hooks/useProvisionDevice';
 export { useSoftapProvisioning } from './hooks/useSoftapProvisioning';
-export { getErrorDescription } from './utils';
+export { getErrorDescription, PTException } from './utils';
+export type { PTErrorDetails } from './utils';

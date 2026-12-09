@@ -157,9 +157,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
           proofOfPossession,password,username)
         // Store the device in our local store
         storeDevice(device,deviceName)
-        return@async PTResult(true,null)
+        return@async PTResult(true,null, null, null)
       } catch (e : Exception){
-        return@async PTResult(false, handleExceptions(e).toDouble())
+        return@async PTResult(false, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
@@ -194,9 +194,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
             result.security.toDouble(),"",0.0)
           jsResults.add(entry)
         }
-        return@async PTWifiScanResult(true,jsResults.toTypedArray(),null)
+        return@async PTWifiScanResult(true,jsResults.toTypedArray(),null, null, null)
       } catch (e : Exception){
-        return@async PTWifiScanResult(false, null, handleExceptions(e).toDouble())
+        return@async PTWifiScanResult(false, null, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
@@ -210,18 +210,18 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
        // first connect, check, then init session
        val connStatus = Wrappers.connectEspDevice(device)
        if(connStatus == PTSessionStatus.DISCONNECTED){
-         return@async PTSessionResult(true,PTSessionStatus.DISCONNECTED,null)
+         return@async PTSessionResult(true,PTSessionStatus.DISCONNECTED,null, null, null)
        }
        // now init session
        val sessionStatus = Wrappers.initSessionEspDevice(device)
        if(sessionStatus == PTSessionStatus.DISCONNECTED){
-         return@async PTSessionResult(true, PTSessionStatus.DISCONNECTED,null)
+         return@async PTSessionResult(true, PTSessionStatus.DISCONNECTED,null, null, null)
        }
        // everything OK if we reached here
        openSessions.add(device)
-       return@async PTSessionResult(true,PTSessionStatus.CONNECTED,null)
+       return@async PTSessionResult(true,PTSessionStatus.CONNECTED,null, null, null)
      } catch (e : Exception){
-       return@async PTSessionResult(false,null, handleExceptions(e).toDouble())
+       return@async PTSessionResult(false,null, handleExceptions(e).toDouble(), null, e.message)
      }
    }
   }
@@ -233,9 +233,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
         openSessions.remove(device)
         device.disconnectDevice()
         Wrappers.forgetSdkWifiCallback(device)
-        return PTResult(true,null)
+        return PTResult(true,null, null, null)
     } catch(e : Exception){
-      return PTResult(false, handleExceptions(e).toDouble())
+      return PTResult(false, handleExceptions(e).toDouble(), null, e.message)
     }
   }
 
@@ -249,9 +249,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
       try {
         val device = getDevice(deviceName)
         val result = Wrappers.provisionEspDevice(device,ssid,password)
-        return@async PTProvisionResult(true,null)
+        return@async PTProvisionResult(true,null, null, null)
       } catch (e : Exception){
-        return@async  PTProvisionResult(false, handleExceptions(e).toDouble())
+        return@async  PTProvisionResult(false, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
@@ -280,7 +280,7 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
           byteData = Base64.decode(data, Base64.DEFAULT)
         } catch (e : Exception){
           return@async PTStringResult(false,null,
-            PTExtendedError.RUNTIME_BAD_BASE64_DATA.toDouble())
+            PTExtendedError.RUNTIME_BAD_BASE64_DATA.toDouble(), null, null)
         }
         // actually send it
         val device = getDevice(deviceName)
@@ -292,18 +292,18 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
           respBase64 = Base64.encodeToString(resp ?: ByteArray(0), Base64.NO_WRAP)
         } catch (e : Exception){
           return@async PTStringResult(false,null,
-            PTExtendedError.RUNTIME_BAD_BASE64_DATA.toDouble())
+            PTExtendedError.RUNTIME_BAD_BASE64_DATA.toDouble(), null, null)
         }
         // return the base64
-        return@async PTStringResult(true,respBase64,null)
+        return@async PTStringResult(true,respBase64,null, null, null)
       } catch (e : Exception){
-        return@async PTStringResult(false,null, handleExceptions(e).toDouble())
+        return@async PTStringResult(false,null, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
 
   override fun getIPv4AddressOfESPDevice(deviceName: String): PTStringResult { // candidate for removal
-    return PTStringResult(false,null,0.0)
+    return PTStringResult(false,null,0.0, null, null)
   }
 
   override fun getCurrentNetworkSSID(): Promise<PTStringResult> {
@@ -317,16 +317,16 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
         // Android answers "<unknown ssid>" when it can't read the name (no Wi-Fi, or no location
         // permission). Fail with the code iOS uses for the same case.
         if (ssid == null || ssid == WifiManager.UNKNOWN_SSID) {
-          return@async PTStringResult(false, null, PTExtendedError.RUNTIME_UNKNOWN_ERROR.toDouble())
+          return@async PTStringResult(false, null, PTExtendedError.RUNTIME_UNKNOWN_ERROR.toDouble(), null, null)
         }
         val cleanSsid = if (ssid.startsWith("\"") && ssid.endsWith("\"")) {
           ssid.substring(1, ssid.length - 1)
         } else {
           ssid
         }
-        return@async PTStringResult(true, cleanSsid, null)
+        return@async PTStringResult(true, cleanSsid, null, null, null)
       } catch (e: Exception) {
-        return@async PTStringResult(false, null, handleExceptions(e).toDouble())
+        return@async PTStringResult(false, null, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
@@ -369,7 +369,7 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
   override fun leaveNetworkByPrefix(prefix: String): Promise<PTResult> {
     return Promise.async {
       PrefixJoin.leave(Wrappers.getContext(), prefix)
-      PTResult(true, null)
+      PTResult(true, null, null, null)
     }
   }
 }

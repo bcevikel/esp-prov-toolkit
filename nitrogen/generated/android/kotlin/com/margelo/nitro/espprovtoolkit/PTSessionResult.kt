@@ -26,7 +26,13 @@ data class PTSessionResult(
   val status: PTSessionStatus?,
   @DoNotStrip
   @Keep
-  val error: Double?
+  val error: Double?,
+  @DoNotStrip
+  @Keep
+  val systemCode: Double?,
+  @DoNotStrip
+  @Keep
+  val message: String?
 ) {
   /* primary constructor */
 
@@ -36,13 +42,17 @@ data class PTSessionResult(
     return Objects.deepEquals(this.success, other.success)
       && Objects.deepEquals(this.status, other.status)
       && Objects.deepEquals(this.error, other.error)
+      && Objects.deepEquals(this.systemCode, other.systemCode)
+      && Objects.deepEquals(this.message, other.message)
   }
 
   override fun hashCode(): Int {
     return arrayOf<Any?>(
       success,
       status,
-      error
+      error,
+      systemCode,
+      message
     ).contentDeepHashCode()
   }
 
@@ -54,8 +64,8 @@ data class PTSessionResult(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(success: Boolean, status: PTSessionStatus?, error: Double?): PTSessionResult {
-      return PTSessionResult(success, status, error)
+    private fun fromCpp(success: Boolean, status: PTSessionStatus?, error: Double?, systemCode: Double?, message: String?): PTSessionResult {
+      return PTSessionResult(success, status, error, systemCode, message)
     }
   }
 }

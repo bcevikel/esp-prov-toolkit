@@ -11,6 +11,7 @@
 #include "PTProvisionResult.hpp"
 
 #include <optional>
+#include <string>
 
 namespace margelo::nitro::espprovtoolkit {
 
@@ -35,9 +36,15 @@ namespace margelo::nitro::espprovtoolkit {
       jboolean success = this->getFieldValue(fieldSuccess);
       static const auto fieldError = clazz->getField<jni::JDouble>("error");
       jni::local_ref<jni::JDouble> error = this->getFieldValue(fieldError);
+      static const auto fieldSystemCode = clazz->getField<jni::JDouble>("systemCode");
+      jni::local_ref<jni::JDouble> systemCode = this->getFieldValue(fieldSystemCode);
+      static const auto fieldMessage = clazz->getField<jni::JString>("message");
+      jni::local_ref<jni::JString> message = this->getFieldValue(fieldMessage);
       return PTProvisionResult(
         static_cast<bool>(success),
-        error != nullptr ? std::make_optional(error->value()) : std::nullopt
+        error != nullptr ? std::make_optional(error->value()) : std::nullopt,
+        systemCode != nullptr ? std::make_optional(systemCode->value()) : std::nullopt,
+        message != nullptr ? std::make_optional(message->toStdString()) : std::nullopt
       );
     }
 
@@ -47,13 +54,15 @@ namespace margelo::nitro::espprovtoolkit {
      */
     [[maybe_unused]]
     static jni::local_ref<JPTProvisionResult::javaobject> fromCpp(const PTProvisionResult& value) {
-      using JSignature = JPTProvisionResult(jboolean, jni::alias_ref<jni::JDouble>);
+      using JSignature = JPTProvisionResult(jboolean, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
         clazz,
         value.success,
-        value.error.has_value() ? jni::JDouble::valueOf(value.error.value()) : nullptr
+        value.error.has_value() ? jni::JDouble::valueOf(value.error.value()) : nullptr,
+        value.systemCode.has_value() ? jni::JDouble::valueOf(value.systemCode.value()) : nullptr,
+        value.message.has_value() ? jni::make_jstring(value.message.value()) : nullptr
       );
     }
   };

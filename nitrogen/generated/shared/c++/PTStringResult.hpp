@@ -43,10 +43,12 @@ namespace margelo::nitro::espprovtoolkit {
     bool success     SWIFT_PRIVATE;
     std::optional<std::string> str     SWIFT_PRIVATE;
     std::optional<double> error     SWIFT_PRIVATE;
+    std::optional<double> systemCode     SWIFT_PRIVATE;
+    std::optional<std::string> message     SWIFT_PRIVATE;
 
   public:
     PTStringResult() = default;
-    explicit PTStringResult(bool success, std::optional<std::string> str, std::optional<double> error): success(success), str(str), error(error) {}
+    explicit PTStringResult(bool success, std::optional<std::string> str, std::optional<double> error, std::optional<double> systemCode, std::optional<std::string> message): success(success), str(str), error(error), systemCode(systemCode), message(message) {}
 
   public:
     friend bool operator==(const PTStringResult& lhs, const PTStringResult& rhs) = default;
@@ -64,7 +66,9 @@ namespace margelo::nitro {
       return margelo::nitro::espprovtoolkit::PTStringResult(
         JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "success"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "str"))),
-        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "error")))
+        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "error"))),
+        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "systemCode"))),
+        JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "message")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::espprovtoolkit::PTStringResult& arg) {
@@ -72,6 +76,8 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "success"), JSIConverter<bool>::toJSI(runtime, arg.success));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "str"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.str));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "error"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.error));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "systemCode"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.systemCode));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "message"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.message));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -85,6 +91,8 @@ namespace margelo::nitro {
       if (!JSIConverter<bool>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "success")))) return false;
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "str")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "error")))) return false;
+      if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "systemCode")))) return false;
+      if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "message")))) return false;
       return true;
     }
   };

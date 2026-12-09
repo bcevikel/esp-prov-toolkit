@@ -23,7 +23,13 @@ data class PTProvisionResult(
   val success: Boolean,
   @DoNotStrip
   @Keep
-  val error: Double?
+  val error: Double?,
+  @DoNotStrip
+  @Keep
+  val systemCode: Double?,
+  @DoNotStrip
+  @Keep
+  val message: String?
 ) {
   /* primary constructor */
 
@@ -32,12 +38,16 @@ data class PTProvisionResult(
     if (other !is PTProvisionResult) return false
     return Objects.deepEquals(this.success, other.success)
       && Objects.deepEquals(this.error, other.error)
+      && Objects.deepEquals(this.systemCode, other.systemCode)
+      && Objects.deepEquals(this.message, other.message)
   }
 
   override fun hashCode(): Int {
     return arrayOf<Any?>(
       success,
-      error
+      error,
+      systemCode,
+      message
     ).contentDeepHashCode()
   }
 
@@ -49,8 +59,8 @@ data class PTProvisionResult(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(success: Boolean, error: Double?): PTProvisionResult {
-      return PTProvisionResult(success, error)
+    private fun fromCpp(success: Boolean, error: Double?, systemCode: Double?, message: String?): PTProvisionResult {
+      return PTProvisionResult(success, error, systemCode, message)
     }
   }
 }

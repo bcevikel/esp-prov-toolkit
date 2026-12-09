@@ -73,7 +73,7 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         return PTSearchResult(success: true, deviceNames: deviceNames, error: nil)
         
       } catch {
-        return PTSearchResult(success: false, deviceNames: nil, error: PTError.code(of: error))
+        return PTSearchResult(success: false, deviceNames: nil, error: NativeFailure(error).code)
       }
     }
   }
@@ -98,7 +98,7 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
                                     username: username,
                                     softAPPassword: softAPPassword)
           EspProvToolkit.storeDeviceEntry(device, withkey: deviceName)
-          return PTResult(success: true, error: nil)
+          return PTResult(success: true, error: nil, systemCode: nil, message: nil)
         }
         let device = try await ESPProvisionManager.shared.createESPDeviceAsync(deviceName: deviceName,
                                                                                transport: ESPTransport(from: transport),
@@ -107,10 +107,11 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
                                                                                softAPPassword: softAPPassword,
                                                                                username: username)
         EspProvToolkit.storeDeviceEntry(device, withkey: deviceName)
-        return PTResult(success: true, error: nil)
+        return PTResult(success: true, error: nil, systemCode: nil, message: nil)
         
       } catch {
-        return PTResult(success: false, error: PTError.code(of: error))
+        let failure = NativeFailure(error)
+        return PTResult(success: false, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
       
     }
@@ -135,10 +136,11 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         for wifiNetwork in wifiList{
           jsWifiList.append(PTWifiEntry(from : wifiNetwork))
         }
-        return PTWifiScanResult(success: true, networks: jsWifiList, error: nil)
+        return PTWifiScanResult(success: true, networks: jsWifiList, error: nil, systemCode: nil, message: nil)
         
       } catch {
-        return PTWifiScanResult(success: false, networks: nil, error: PTError.code(of: error))
+        let failure = NativeFailure(error)
+        return PTWifiScanResult(success: false, networks: nil, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
       
     }
@@ -152,10 +154,11 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         EspProvToolkit.setSessionOpen(device, false)
         let sessionStatus = try await device.connectAsync()
         EspProvToolkit.setSessionOpen(device, EspProvToolkit.isConnected(sessionStatus))
-        return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil)
+        return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil, systemCode: nil, message: nil)
         
       } catch {
-        return PTSessionResult(success: false, status: nil, error: PTError.code(of: error))
+        let failure = NativeFailure(error)
+        return PTSessionResult(success: false, status: nil, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
     }
   }
@@ -165,10 +168,11 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
       EspProvToolkit.setSessionOpen(device, false)
       device.disconnect()
-      return PTResult(success: true, error: nil)
+      return PTResult(success: true, error: nil, systemCode: nil, message: nil)
       
     } catch {
-      return PTResult(success: false, error: PTError.code(of: error))
+      let failure = NativeFailure(error)
+      return PTResult(success: false, error: failure.code, systemCode: failure.systemCode, message: failure.message)
     }
   }
   
@@ -180,9 +184,10 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         EspProvToolkit.setSessionOpen(device, false)
         let sessionStatus = try await device.initialiseSessionAsync(sessionPath: nil)
         EspProvToolkit.setSessionOpen(device, EspProvToolkit.isConnected(sessionStatus))
-        return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil)
+        return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil, systemCode: nil, message: nil)
       } catch {
-        return PTSessionResult(success: false, status: nil, error: PTError.code(of: error))
+        let failure = NativeFailure(error)
+        return PTSessionResult(success: false, status: nil, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
     }
   }
@@ -193,10 +198,11 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
         
         _ = try await device.provisionAsync(ssid: ssid, passcode: password)
-        return PTProvisionResult(success: true, error: nil)
+        return PTProvisionResult(success: true, error: nil, systemCode: nil, message: nil)
       }
       catch {
-        return PTProvisionResult(success: false, error: PTError.code(of: error))
+        let failure = NativeFailure(error)
+        return PTProvisionResult(success: false, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
     }
   }
@@ -205,7 +211,7 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
       return PTBooleanResult(success: true, result: EspProvToolkit.isSessionOpen(device), error: nil)
     } catch {
-      return PTBooleanResult(success: false, result: nil, error: PTError.code(of: error))
+      return PTBooleanResult(success: false, result: nil, error: NativeFailure(error).code)
     }
   }
   
@@ -220,10 +226,11 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         // Send it to device and get response
         let response = try await device.sendDataAsync(path: path, data: decodedData)
         let resp_base64 = response.base64EncodedString()
-        return PTStringResult(success: true, str: resp_base64, error: nil)
+        return PTStringResult(success: true, str: resp_base64, error: nil, systemCode: nil, message: nil)
 
       } catch {
-        return PTStringResult(success: false, str: nil, error: PTError.code(of: error))
+        let failure = NativeFailure(error)
+        return PTStringResult(success: false, str: nil, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
     }
   }
@@ -231,9 +238,9 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   func getIPv4AddressOfESPDevice(deviceName: String) throws -> PTStringResult {
     do{
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
-      return PTStringResult(success: true, str: device.wifiConnectedIp4Addr(), error: nil)
+      return PTStringResult(success: true, str: device.wifiConnectedIp4Addr(), error: nil, systemCode: nil, message: nil)
     } catch {
-      return PTStringResult(success: false, str: nil, error: Double(PTError.runtimeUnknownError.rawValue))
+      return PTStringResult(success: false, str: nil, error: Double(PTError.runtimeUnknownError.rawValue), systemCode: nil, message: nil)
     }
   }
   
@@ -241,9 +248,9 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
       return Promise.async {
           let network = await NEHotspotNetwork.fetchCurrent()
           if let ssid = network?.ssid {
-              return PTStringResult(success: true, str: ssid, error: nil)
+              return PTStringResult(success: true, str: ssid, error: nil, systemCode: nil, message: nil)
           }
-          return PTStringResult(success: false, str: nil, error: Double(PTError.runtimeUnknownError.rawValue))
+          return PTStringResult(success: false, str: nil, error: Double(PTError.runtimeUnknownError.rawValue), systemCode: nil, message: nil)
       }
   }
   
@@ -279,7 +286,7 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   func leaveNetworkByPrefix(prefix: String) throws -> Promise<PTResult> {
     return Promise.async {
       await PrefixJoin.shared.leave(prefix: prefix)
-      return PTResult(success: true, error: nil)
+      return PTResult(success: true, error: nil, systemCode: nil, message: nil)
     }
   }
 

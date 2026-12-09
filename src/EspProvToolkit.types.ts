@@ -136,23 +136,39 @@ export interface PTSearchResult {
 export interface PTResult {
   success: boolean;
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }
 
 export interface PTProvisionResult {
   success: boolean;
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }
 
 export interface PTSessionResult {
   success: boolean;
   status?: PTSessionStatus;
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }
 
 export interface PTStringResult {
   success: boolean;
   str?: string;
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }
 
 export interface PTBooleanResult {
@@ -165,4 +181,8 @@ export interface PTWifiScanResult {
   success: boolean;
   networks?: PTWifiEntry[];
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }
