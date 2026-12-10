@@ -20,6 +20,7 @@ export interface SoftapProvisioningOptions {
   security: PTSecurity;
   proofOfPossession?: string;
   username?: string;
+  /** @deprecated Ignored since 0.5.0: the session never joins, and the prefix join only joins open networks. */
   softAPPassword?: string;
   // Ask the system to join the device's network first, where the phone can. Default true.
   joinByPrefix?: boolean;

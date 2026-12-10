@@ -86,6 +86,7 @@ export interface SoftapFlowOptions {
   security: PTSecurity;
   proofOfPossession?: string;
   username?: string;
+  // Ignored by the native side since 0.5.0; passed on only for createESPDevice's signature.
   softAPPassword?: string;
   // Ask the system to join the device's network before falling back to Settings.
   joinByPrefix: boolean;

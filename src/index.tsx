@@ -60,6 +60,12 @@ export function stopSearchingForESPDevices(): void {
   EspProvToolkitHybridObject.stopSearchingForESPDevices();
 }
 
+/**
+ * Creates (or replaces) the device the other calls refer to by name.
+ * `softAPPassword` is ignored since 0.5.0: the session never joins the device's
+ * network, and joinNetworkByPrefix() only joins open networks. Join a device whose
+ * network has a password in Settings.
+ */
 export async function createESPDevice(
   deviceName: string,
   transport: PTTransport,
@@ -213,6 +219,10 @@ export async function joinNetworkByPrefix(
  * configuration this app added whose name starts with `prefix`; Android
  * withdraws the request and unbinds the app from the network. Safe to call
  * with nothing joined.
+ *
+ * When the app had the phone on a matching network, it answers once the phone
+ * is off it (at most 3 s), so a reading of the Wi-Fi name right after it doesn't
+ * see the device any more.
  */
 export async function leaveNetworkByPrefix(prefix: string): Promise<void> {
   await handleError(EspProvToolkitHybridObject.leaveNetworkByPrefix(prefix));

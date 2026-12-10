@@ -66,6 +66,10 @@ object SoftApConnectionEvents {
    * not moved since means the device stopped trying, so that event was its own last failure
    * (an SDK that tries fewer than 3 times). With SDK 2.2.3 the device counts on, or its own
    * failure at 3 has ended the connect already, so nothing changes there.
+   *
+   * Known limit: a try that has connected but waits more than [RECHECK_MS] for the device's
+   * answer (the SDK sets no read timeout) doesn't move the counter either, so another device's
+   * late failure arriving then fails this healthy connect. It needs both at once; left as is.
    */
   fun stoppedTrying(device: ESPDevice, triesAtEvent: Int?): Boolean =
     triesAtEvent != null && tries(device) == triesAtEvent

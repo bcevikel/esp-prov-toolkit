@@ -149,7 +149,7 @@ function ProvisionScreen() {
     useSoftapProvisioning({
       devicePrefix: 'PROV_',
       security: PTSecurity.SECURITY_0,
-      // Optional: proofOfPossession, username, softAPPassword,
+      // Optional: proofOfPossession, username,
       // joinByPrefix (default true), joinTimeoutMs (default 15000),
       // pollIntervalMs (default 3000), autoStart (default true)
       onLocationDenied: () =>
@@ -182,6 +182,7 @@ The example app's `SoftapProvScreen` is a full screen built on it.
 - `useSoftAPDevice` and `useProvisionDevice` are removed. Use `getCurrentNetworkSSID()` and the device calls below directly.
 - New type exports: `SoftapProvisioningOptions`, `SoftapProvisioning`, `SoftapProvisioningState`, `SoftapDeviceName`.
 - `useLocationPermissions` is unchanged.
+- `softAPPassword` (in `createESPDevice` and the hook) is ignored: the session never joins the device's network, and `joinNetworkByPrefix()` only joins open networks. A device whose network has a password is joined in Settings.
 
 Without the hook, the provisioning process follows these steps:
 1. Join the ESP device's SoftAP network: from your phone's WiFi settings, or with `joinNetworkByPrefix()` (see below). Since 0.5.0 the session never joins it by itself.
@@ -208,7 +209,7 @@ createESPDevice(
   transport: PTTransport,
   security: PTSecurity,
   proofOfPossession?: string,
-  softAPPassword?: string,
+  softAPPassword?: string, // ignored since 0.5.0, see above
   username?: string
 ): Promise<void>
 
@@ -236,10 +237,12 @@ joinNetworkByPrefix(prefix: string): Promise<PTJoinResult>
 // Ends a join: a pending one resolves LEFT. iOS removes every Wi-Fi configuration this app
 // added whose name starts with `prefix` (also after an app killed mid-join); Android
 // withdraws the request and unbinds the app from the network. Safe with nothing joined.
+// When the app had the phone on a matching network, it answers once the phone is off it
+// (at most 3 s), so a reading of the Wi-Fi name right after it doesn't see the device.
 leaveNetworkByPrefix(prefix: string): Promise<void>
 ```
 
-- **iOS:** `NEHotspotConfiguration(ssidPrefix:)`, kept for a day. Apply's answer only means "stored", so the toolkit then reads the current network every 300 ms until it matches (JOINED), the join is left (LEFT), or a native backstop of 2 minutes (UNAVAILABLE). An apply error is SYSTEM_ERROR with the raw `NEHotspotConfigurationError` code in `systemCode` (for example 7: the user said no; 11: unknown, also when no matching network is around). Code 13 (already associated) goes on to read the network.
+- **iOS:** `NEHotspotConfiguration(ssidPrefix:)`, kept for a day. Apply's answer only means "stored", so the toolkit then reads the current network every 300 ms until it matches (JOINED), the join is left (LEFT), or a native backstop of 2 minutes (UNAVAILABLE, and the configuration is removed so iOS doesn't join the device later by itself). An apply error is SYSTEM_ERROR with the raw `NEHotspotConfigurationError` code in `systemCode` (for example 7: the user said no; 11: unknown, also when no matching network is around). Code 13 (already associated) goes on to read the network.
 - **Android:** a network request with a prefix pattern and no internet capability. JOINED binds the whole process to the network, so the device's HTTP traffic goes there; `name` is missing when Android won't say (no precise location). Cancel, or nothing found, is UNAVAILABLE. A dialog that says "no device found" tells the app nothing: the request stays open until the app leaves.
 
 #### Connection Management
@@ -250,7 +253,13 @@ leaveNetworkByPrefix(prefix: string): Promise<void>
 // closed.
 connectToESPDevice(deviceName: string): Promise<PTSessionStatus>
 
-// Disconnect from an ESP device. Also ends a connect still running (see above).
+// Disconnect from an ESP device. Also ends a connect still running (see above): at once on
+// iOS; on Android that connect answers DISCONNECTED only when the SDK's own tries end, up to
+// about 15 s later.
+// The joined network: Android keeps it, and the next connect uses it again. On iOS,
+// Espressif's disconnect also removes a Wi-Fi configuration named after the device, which
+// may take the phone off a network joined by prefix (not measured): read the network, or
+// join again, before connecting again.
 disconnectFromESPDevice(deviceName: string): void
 
 // Whether the device's session opened and was not closed since (a disconnect or a failed
