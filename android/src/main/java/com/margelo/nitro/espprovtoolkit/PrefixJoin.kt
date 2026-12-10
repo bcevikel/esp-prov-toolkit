@@ -15,8 +15,6 @@ import android.os.Looper
 import android.os.PatternMatcher
 import android.util.Log
 import androidx.annotation.RequiresApi
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
 
 /**
  * Joins the device's open access point by name prefix (one system dialog for any matching
@@ -64,15 +62,11 @@ object PrefixJoin {
     return true
   }
 
-  suspend fun join(ctx: Context, prefix: String): PTJoinCallResult {
-    return suspendCancellableCoroutine { cont ->
-      start(ctx, prefix) { result ->
-        if (cont.isActive) cont.resume(result)
-      }
-    }
-  }
-
-  private fun start(ctx: Context, prefix: String, done: (PTJoinCallResult) -> Unit) {
+  /**
+   * Starts a join; done gets Android's answer later. Called on the calling thread, not on a
+   * thread pool, so a join and a leave take effect in the order JS called them.
+   */
+  fun start(ctx: Context, prefix: String, done: (PTJoinCallResult) -> Unit) {
     // Refuse here too, instead of relying on the caller to check isSupported() first.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !isSupported(ctx)) {
       // A new join ends the previous one, also when this one is refused.
@@ -110,6 +104,13 @@ object PrefixJoin {
         .setNetworkSpecifier(specifier)
         .build()
       cm.requestNetwork(request, cb, mainHandler)
+      // A leave or a new join can land between the swap above and this request: it found
+      // nothing registered to withdraw. Withdraw it now, or Android would keep the request,
+      // and the phone on the device's network, until the app dies.
+      if (synchronized(lock) { callback !== cb }) {
+        Log.d(TAG, "join ended before its request was registered: withdrawing it")
+        runCatching { cm.unregisterNetworkCallback(cb) }
+      }
     } catch (e: Exception) {
       // The system refused the request itself (e.g. too many requests, missing permission).
       Log.e(TAG, "requestNetwork threw: $e")

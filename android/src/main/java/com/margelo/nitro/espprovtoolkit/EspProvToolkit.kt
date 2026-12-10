@@ -400,21 +400,21 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
     return runCatching { PrefixJoin.isSupported(getContext()) }.getOrDefault(false)
   }
 
+  // Join and leave act here, on the calling thread, before returning: on a thread pool a
+  // leave called after a join could run first, find nothing, and leave the join running.
   override fun joinNetworkByPrefix(prefix: String): Promise<PTJoinCallResult> {
-    return Promise.async {
-      try {
-        PrefixJoin.join(getContext(), prefix)
-      } catch (e: Exception) {
-        Log.e(TAG, "joinNetworkByPrefix failed: $e")
-        PTJoinCallResult(false, null, PTExtendedError.JOIN_FAILED.toDouble())
-      }
+    val promise = Promise<PTJoinCallResult>()
+    try {
+      PrefixJoin.start(getContext(), prefix) { result -> promise.resolve(result) }
+    } catch (e: Exception) {
+      Log.e(TAG, "joinNetworkByPrefix failed: $e")
+      promise.resolve(PTJoinCallResult(false, null, PTExtendedError.JOIN_FAILED.toDouble()))
     }
+    return promise
   }
 
   override fun leaveNetworkByPrefix(prefix: String): Promise<PTResult> {
-    return Promise.async {
-      PrefixJoin.leave(Wrappers.getContext(), prefix)
-      PTResult(true, null, null, null)
-    }
+    PrefixJoin.leave(Wrappers.getContext(), prefix)
+    return Promise.resolved(PTResult(true, null, null, null))
   }
 }
