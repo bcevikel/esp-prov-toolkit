@@ -441,4 +441,80 @@ describe('runSoftapProvisioning', () => {
     flow.controller.abort();
     await flow.done;
   });
+
+  // The app's alert about location, as a promise the test settles.
+  function deniedWithAlert() {
+    mockNative.getCurrentLocationStatus.mockReturnValue(
+      PTLocationAccess.DENIED
+    );
+    let close: (() => void) | undefined;
+    let fail: ((error: Error) => void) | undefined;
+    const onLocationDenied = jest.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          close = resolve;
+          fail = reject;
+        })
+    );
+    answerJoin({ status: PTJoinStatus.JOINED, name: DEVICE });
+    const flow = startFlow({ ...options, onLocationDenied });
+    return {
+      flow,
+      onLocationDenied,
+      close: () => close?.(),
+      fail: (error: Error) => fail?.(error),
+    };
+  }
+
+  it("waits for the app's location alert before asking the system to join", async () => {
+    const { flow, onLocationDenied, close } = deniedWithAlert();
+    await settle(60_000);
+    expect(onLocationDenied).toHaveBeenCalledTimes(1);
+    expect(mockNative.getCurrentNetworkSSID).not.toHaveBeenCalled();
+    expect(mockNative.joinNetworkByPrefix).not.toHaveBeenCalled();
+    expect(flow.steps()).toEqual(['starting']);
+
+    close();
+    await settle(1000);
+    expect(mockNative.joinNetworkByPrefix).toHaveBeenCalledWith(PREFIX);
+    expect(flow.last().step).toBe('choosingNetwork');
+    flow.controller.abort();
+    await flow.done;
+  });
+
+  it('after the alert, waits for the app to be in front before joining', async () => {
+    // The user tapped Settings: the alert is done while the app is in the background.
+    const { flow, close } = deniedWithAlert();
+    await settle(0);
+    setAppState('background');
+    close();
+    await settle(10_000);
+    expect(mockNative.joinNetworkByPrefix).not.toHaveBeenCalled();
+
+    setAppState('active');
+    await settle(1000);
+    expect(mockNative.joinNetworkByPrefix).toHaveBeenCalledWith(PREFIX);
+    flow.controller.abort();
+    await flow.done;
+  });
+
+  it('stops while the location alert is up when cancelled, and joins nothing', async () => {
+    const { flow } = deniedWithAlert();
+    await settle(1000);
+    flow.controller.abort();
+    await flow.done;
+    expect(mockNative.joinNetworkByPrefix).not.toHaveBeenCalled();
+    expect(mockNative.createESPDevice).not.toHaveBeenCalled();
+    expect(flow.steps()).toEqual(['starting']);
+  });
+
+  it('goes on when the location alert fails', async () => {
+    const { flow, fail } = deniedWithAlert();
+    await settle(0);
+    fail(new Error('alert broke'));
+    await settle(1000);
+    expect(mockNative.joinNetworkByPrefix).toHaveBeenCalledWith(PREFIX);
+    flow.controller.abort();
+    await flow.done;
+  });
 });

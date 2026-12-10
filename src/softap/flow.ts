@@ -95,7 +95,9 @@ export interface SoftapFlowOptions {
   // How often the network is read while the user joins it in Settings.
   pollIntervalMs: number;
   // Location was denied: the Wi-Fi name can't be read, so the Settings way can't see the device.
-  onLocationDenied?: () => void;
+  // A returned promise is waited for before the system is asked to join, so the app's own alert
+  // about it isn't covered by the system's join dialog.
+  onLocationDenied?: () => void | Promise<void>;
 }
 
 export interface SoftapFlowIO {
@@ -279,11 +281,31 @@ async function askForLocation(
       requestLocationPermission();
       access = await waitForLocationAnswer(signal);
     }
-    if (access === PTLocationAccess.DENIED) options.onLocationDenied?.();
+    if (access === PTLocationAccess.DENIED) {
+      await tellLocationDenied(options, signal);
+    }
   } catch (error) {
     if (isAborted(error)) throw error;
     // The location calls failed: go on, the readings will tell.
   }
+}
+
+// Tells the app location was denied, and waits until it has told the user (its promise settles)
+// and the app is in front again. Otherwise the system's join dialog would land on top of the
+// app's alert, or be asked while the user is in Settings, where iOS refuses it (14) and Android
+// doesn't show it. A rejected promise counts as done: a bug in the app's alert mustn't stop the
+// walk-through. The readings after this see location if the user turned it on meanwhile.
+async function tellLocationDenied(
+  options: SoftapFlowOptions,
+  signal: AbortSignal
+): Promise<void> {
+  const told = options.onLocationDenied?.();
+  if (told === undefined) return;
+  await abortable(
+    signal,
+    Promise.resolve(told).catch(() => undefined)
+  );
+  await untilActive(signal);
 }
 
 async function waitForLocationAnswer(

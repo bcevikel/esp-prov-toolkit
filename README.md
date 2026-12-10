@@ -133,7 +133,7 @@ allprojects {
 
 `useSoftapProvisioning` walks the user through SoftAP provisioning. It runs as one cancellable flow:
 
-1. **Starting:** asks for location if it wasn't asked yet (reading the Wi-Fi name needs it), and reads the current network. A phone already on a network that starts with `devicePrefix` goes straight to connecting.
+1. **Starting:** asks for location if it wasn't asked yet (reading the Wi-Fi name needs it), and reads the current network. When location is denied it calls `onLocationDenied`; if that returns a promise, the walk-through waits until it settles and the app is in front before going on, so the system's join dialog doesn't land on top of your alert (a rejected promise counts as settled). A phone already on a network that starts with `devicePrefix` goes straight to connecting.
 2. **Asking the system** (where `isJoinByPrefixSupported()`): `joinNetworkByPrefix(devicePrefix)`, and the user answers the system's prompt. A decline, "unavailable", an error, or no answer within `joinTimeoutMs` of the app being active falls back to step 3, and so does a join onto a network whose name was read and doesn't start with `devicePrefix`. The wait stops while a system dialog covers the app, since Android's dialog never answers when no device is found.
    - **Name unknown (Android):** without precise location (location off, denied, or approximate only) Android hides every network name, so a join can't say which device it reached. The hook trusts the join, since the request matches only names that start with `devicePrefix` and the session doesn't need the name. `deviceName` is then `devicePrefix`, a placeholder, and the states that carry it also have `deviceNameUnknown: true`. Callers that use the device name as an identity (claiming the device, matching it in discovery) must not rely on it then, and should ask for precise location instead.
 3. **Join by hand:** the user joins the device's network in Settings; the hook reads the network every `pollIntervalMs` while the app is active and goes on once the phone is on it. `start()` asks the system again.
@@ -141,7 +141,7 @@ allprojects {
 5. **Provisioning**, then **success** or **failure**. When `joinByPrefix` is on and the phone supports it, `leaveNetworkByPrefix(devicePrefix)` runs at the end, on success, `cancel()`, failure and unmount, whoever joined: a join left over from a run whose app was killed is removed too (iOS keeps one for a day). It touches only the app's own joins: iOS removes only configurations this app added, and Android only withdraws its own request, so a network the user joined in Settings stays. It is never left earlier, as that would take the phone off the device mid-walk-through. `start()` retries from the top.
 
 ```typescript
-import { Alert, Linking } from 'react-native';
+import { Alert, AppState, Linking } from 'react-native';
 import { useSoftapProvisioning, PTSecurity } from 'react-native-esp-prov-toolkit';
 
 function ProvisionScreen() {
@@ -152,11 +152,31 @@ function ProvisionScreen() {
       // Optional: proofOfPossession, username,
       // joinByPrefix (default true), joinTimeoutMs (default 15000),
       // pollIntervalMs (default 3000), autoStart (default true)
+      // Settles once the user has answered, so the join dialog comes after this alert.
       onLocationDenied: () =>
-        Alert.alert('Location', 'Location is needed to read the Wi-Fi name.', [
-          { text: 'Settings', onPress: () => Linking.openSettings() },
-          { text: 'OK' },
-        ]),
+        new Promise<void>((resolve) =>
+          Alert.alert(
+            'Location',
+            'Location is needed to read the Wi-Fi name.',
+            [
+              {
+                text: 'Settings',
+                // Settled once the user is back from Settings, not when Settings opens.
+                onPress: () => {
+                  const back = AppState.addEventListener('change', (next) => {
+                    if (next === 'active') {
+                      back.remove();
+                      resolve();
+                    }
+                  });
+                  Linking.openSettings();
+                },
+              },
+              { text: 'OK', onPress: () => resolve() },
+            ],
+            { cancelable: true, onDismiss: () => resolve() }
+          )
+        ),
     });
 
   switch (state.step) {

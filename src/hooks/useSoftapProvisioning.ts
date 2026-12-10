@@ -29,8 +29,11 @@ export interface SoftapProvisioningOptions {
   joinTimeoutMs?: number;
   // How often the current network is read. Default 3000.
   pollIntervalMs?: number;
-  // Called once per start when location is denied: the Wi-Fi name can't be read then.
-  onLocationDenied?: () => void;
+  // Called once per start when location is denied: the Wi-Fi name can't be read then. Return a
+  // promise that settles once the user has answered your alert: the walk-through waits for it,
+  // and for the app to be in front, before asking the system to join, so its dialog doesn't land
+  // on top of yours.
+  onLocationDenied?: () => void | Promise<void>;
   // Start on mount. Default true; otherwise call start().
   autoStart?: boolean;
 }
@@ -151,7 +154,7 @@ export function useSoftapProvisioning(
 
 function toFlowOptions(
   options: SoftapProvisioningOptions,
-  onLocationDenied: () => void
+  onLocationDenied: () => void | Promise<void>
 ): SoftapFlowOptions {
   return {
     devicePrefix: options.devicePrefix,
