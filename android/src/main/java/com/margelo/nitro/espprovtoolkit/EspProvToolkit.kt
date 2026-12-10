@@ -414,7 +414,14 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
   }
 
   override fun leaveNetworkByPrefix(prefix: String): Promise<PTResult> {
-    PrefixJoin.leave(Wrappers.getContext(), prefix)
-    return Promise.resolved(PTResult(true, null, null, null))
+    val ctx = Wrappers.getContext()
+    val held = PrefixJoin.leave(ctx, prefix)
+    // Answer once the phone is really off the device's network, so the caller's next reading
+    // of the Wi-Fi name can't see it. Nothing to wait for when the join held no network.
+    if (ctx == null || held == null) return Promise.resolved(PTResult(true, null, null, null))
+    return Promise.async {
+      PrefixJoin.waitUntilGone(ctx, held)
+      PTResult(true, null, null, null)
+    }
   }
 }

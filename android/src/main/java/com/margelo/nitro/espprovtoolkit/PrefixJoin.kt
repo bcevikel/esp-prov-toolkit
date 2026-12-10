@@ -13,8 +13,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PatternMatcher
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
+import kotlinx.coroutines.delay
 
 /**
  * Joins the device's open access point by name prefix (one system dialog for any matching
@@ -27,6 +29,9 @@ object PrefixJoin {
   private const val TAG = "PrefixJoin"
   private val mainHandler = Handler(Looper.getMainLooper())
   private val lock = Any()
+  // After a leave, the longest wait for Android to drop the network, and how often to look.
+  private const val LEAVE_WAIT_MS = 3000L
+  private const val LEAVE_CHECK_MS = 200L
 
   // Guarded by lock. callback is non-null from the request until leave, unavailable or lost.
   private var callback: ConnectivityManager.NetworkCallback? = null
@@ -256,8 +261,11 @@ object PrefixJoin {
     return bound
   }
 
-  /** Withdraws the request and unbinds. A pending join resolves LEFT. Safe with nothing joined. */
-  fun leave(ctx: Context?, prefix: String) {
+  /**
+   * Withdraws the request and unbinds. A pending join resolves LEFT. Safe with nothing joined.
+   * Returns the network it held, if any: Android drops it a moment later (see [waitUntilGone]).
+   */
+  fun leave(ctx: Context?, prefix: String): Network? {
     val cb: ConnectivityManager.NetworkCallback?
     val net: Network?
     val p: ((PTJoinCallResult) -> Unit)?
@@ -270,6 +278,27 @@ object PrefixJoin {
       pending = null
     }
     release(ctx?.let { connectivity(it) }, cb, net, p, prefix)
+    return net
+  }
+
+  /**
+   * Waits until Android has dropped a network the join held, at most [LEAVE_WAIT_MS]. Withdrawing
+   * the request only asks Android to drop it: a reading of the Wi-Fi name right after a leave
+   * could still see the device's network, and a new walk-through would then skip its join and
+   * connect over a network that is about to go.
+   */
+  suspend fun waitUntilGone(ctx: Context, network: Network) {
+    val cm = connectivity(ctx)
+    val started = SystemClock.elapsedRealtime()
+    while (cm.getNetworkCapabilities(network) != null) {
+      val waited = SystemClock.elapsedRealtime() - started
+      if (waited >= LEAVE_WAIT_MS) {
+        Log.d(TAG, "leave: $network still up after $waited ms, answering anyway")
+        return
+      }
+      delay(LEAVE_CHECK_MS)
+    }
+    Log.d(TAG, "leave: $network gone after ${SystemClock.elapsedRealtime() - started} ms")
   }
 
   /** Ends a join already taken out of the state: unbinds, unregisters, resolves it LEFT. */
