@@ -1,5 +1,6 @@
 import { useCallback, memo, useState, type ReactNode } from 'react';
 import {
+  AppState,
   Linking,
   Platform,
   View,
@@ -39,16 +40,34 @@ const openWifiSettings = () => {
 
 // Without location the Wi-Fi name can't be read, so the walk-through can't see the device's
 // network when the user joins it in Settings.
-const alertForLocationPermission = () => {
-  Alert.alert(
-    'Location Permission',
-    'This app needs location to see which Wi-Fi network the phone is on.',
-    [
-      { text: 'Settings', onPress: () => Linking.openSettings() },
-      { text: 'OK', style: 'default' },
-    ]
-  );
-};
+// Settles once the user is done with the alert, so the walk-through asks the system to join only
+// then: its dialog would otherwise cover this one.
+const alertForLocationPermission = () =>
+  new Promise<void>(resolve => {
+    // Settings: done once the user is back in the app.
+    const openSettings = () => {
+      const subscription = AppState.addEventListener('change', next => {
+        if (next === 'active') {
+          subscription.remove();
+          resolve();
+        }
+      });
+      Linking.openSettings().catch(() => {
+        subscription.remove();
+        resolve();
+      });
+    };
+    Alert.alert(
+      'Location Permission',
+      'This app needs location to see which Wi-Fi network the phone is on.',
+      [
+        { text: 'Settings', onPress: openSettings },
+        { text: 'OK', style: 'default', onPress: () => resolve() },
+      ],
+      // Android: tapping outside or Back closes the alert; that counts as done too.
+      { cancelable: true, onDismiss: () => resolve() }
+    );
+  });
 
 interface WifiItemProps {
   wifi: PTWifiEntry;
