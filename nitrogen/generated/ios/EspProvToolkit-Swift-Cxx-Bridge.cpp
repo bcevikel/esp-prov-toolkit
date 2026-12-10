@@ -87,6 +87,14 @@ namespace margelo::nitro::espprovtoolkit::bridge::swift {
     };
   }
   
+  // pragma MARK: std::function<void(const PTJoinCallResult& /* result */)>
+  Func_void_PTJoinCallResult create_Func_void_PTJoinCallResult(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = EspProvToolkit::Func_void_PTJoinCallResult::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const PTJoinCallResult& result) mutable -> void {
+      swiftClosure.call(result);
+    };
+  }
+  
   // pragma MARK: std::shared_ptr<HybridEspProvToolkitSpec>
   std::shared_ptr<HybridEspProvToolkitSpec> create_std__shared_ptr_HybridEspProvToolkitSpec_(void* NON_NULL swiftUnsafePointer) noexcept {
     EspProvToolkit::HybridEspProvToolkitSpec_cxx swiftPart = EspProvToolkit::HybridEspProvToolkitSpec_cxx::fromUnsafe(swiftUnsafePointer);

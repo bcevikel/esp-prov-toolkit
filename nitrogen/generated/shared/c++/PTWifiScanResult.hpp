@@ -34,6 +34,7 @@ namespace margelo::nitro::espprovtoolkit { struct PTWifiEntry; }
 #include "PTWifiEntry.hpp"
 #include <vector>
 #include <optional>
+#include <string>
 
 namespace margelo::nitro::espprovtoolkit {
 
@@ -45,10 +46,12 @@ namespace margelo::nitro::espprovtoolkit {
     bool success     SWIFT_PRIVATE;
     std::optional<std::vector<PTWifiEntry>> networks     SWIFT_PRIVATE;
     std::optional<double> error     SWIFT_PRIVATE;
+    std::optional<double> systemCode     SWIFT_PRIVATE;
+    std::optional<std::string> message     SWIFT_PRIVATE;
 
   public:
     PTWifiScanResult() = default;
-    explicit PTWifiScanResult(bool success, std::optional<std::vector<PTWifiEntry>> networks, std::optional<double> error): success(success), networks(networks), error(error) {}
+    explicit PTWifiScanResult(bool success, std::optional<std::vector<PTWifiEntry>> networks, std::optional<double> error, std::optional<double> systemCode, std::optional<std::string> message): success(success), networks(networks), error(error), systemCode(systemCode), message(message) {}
 
   public:
     friend bool operator==(const PTWifiScanResult& lhs, const PTWifiScanResult& rhs) = default;
@@ -66,7 +69,9 @@ namespace margelo::nitro {
       return margelo::nitro::espprovtoolkit::PTWifiScanResult(
         JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "success"))),
         JSIConverter<std::optional<std::vector<margelo::nitro::espprovtoolkit::PTWifiEntry>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "networks"))),
-        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "error")))
+        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "error"))),
+        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "systemCode"))),
+        JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "message")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::espprovtoolkit::PTWifiScanResult& arg) {
@@ -74,6 +79,8 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "success"), JSIConverter<bool>::toJSI(runtime, arg.success));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "networks"), JSIConverter<std::optional<std::vector<margelo::nitro::espprovtoolkit::PTWifiEntry>>>::toJSI(runtime, arg.networks));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "error"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.error));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "systemCode"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.systemCode));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "message"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.message));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -87,6 +94,8 @@ namespace margelo::nitro {
       if (!JSIConverter<bool>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "success")))) return false;
       if (!JSIConverter<std::optional<std::vector<margelo::nitro::espprovtoolkit::PTWifiEntry>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "networks")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "error")))) return false;
+      if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "systemCode")))) return false;
+      if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "message")))) return false;
       return true;
     }
   };

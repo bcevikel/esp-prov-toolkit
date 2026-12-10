@@ -146,6 +146,8 @@ dependencies {
   implementation "com.facebook.react:react-android"
   implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
   implementation project(":react-native-nitro-modules")
+  // SoftApConnectionEvents reads private fields of this exact version by reflection, and
+  // assumes it tries the version request 3 times. Check both before changing the version.
   implementation 'com.github.espressif:esp-idf-provisioning-android:lib-2.2.3'
   implementation 'org.greenrobot:eventbus:3.3.1'
 

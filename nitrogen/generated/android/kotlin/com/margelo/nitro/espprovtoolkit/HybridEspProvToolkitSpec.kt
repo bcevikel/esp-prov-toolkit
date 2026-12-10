@@ -106,6 +106,18 @@ abstract class HybridEspProvToolkitSpec: HybridObject() {
   @DoNotStrip
   @Keep
   abstract fun nativeErrorToNumber(error: PTError): Double
+  
+  @DoNotStrip
+  @Keep
+  abstract fun isJoinByPrefixSupported(): Boolean
+  
+  @DoNotStrip
+  @Keep
+  abstract fun joinNetworkByPrefix(prefix: String): Promise<PTJoinCallResult>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun leaveNetworkByPrefix(prefix: String): Promise<PTResult>
 
   // Default implementation of `HybridObject.toString()`
   override fun toString(): String {

@@ -18,7 +18,7 @@ public extension PTSessionResult {
   /**
    * Create a new instance of `PTSessionResult`.
    */
-  init(success: Bool, status: PTSessionStatus?, error: Double?) {
+  init(success: Bool, status: PTSessionStatus?, error: Double?, systemCode: Double?, message: String?) {
     self.init(success, { () -> bridge.std__optional_PTSessionStatus_ in
       if let __unwrappedValue = status {
         return bridge.create_std__optional_PTSessionStatus_(__unwrappedValue)
@@ -28,6 +28,18 @@ public extension PTSessionResult {
     }(), { () -> bridge.std__optional_double_ in
       if let __unwrappedValue = error {
         return bridge.create_std__optional_double_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_double_ in
+      if let __unwrappedValue = systemCode {
+        return bridge.create_std__optional_double_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_std__string_ in
+      if let __unwrappedValue = message {
+        return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
       } else {
         return .init()
       }
@@ -50,6 +62,30 @@ public extension PTSessionResult {
       if bridge.has_value_std__optional_double_(self.__error) {
         let __unwrapped = bridge.get_std__optional_double_(self.__error)
         return __unwrapped
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var systemCode: Double? {
+    return { () -> Double? in
+      if bridge.has_value_std__optional_double_(self.__systemCode) {
+        let __unwrapped = bridge.get_std__optional_double_(self.__systemCode)
+        return __unwrapped
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var message: String? {
+    return { () -> String? in
+      if bridge.has_value_std__optional_std__string_(self.__message) {
+        let __unwrapped = bridge.get_std__optional_std__string_(self.__message)
+        return String(__unwrapped)
       } else {
         return nil
       }

@@ -83,12 +83,17 @@ export enum PTError {
   // General Errors
   ESP_NATIVE_UNKNOWN_ERROR = 4,
   ESP_INSUFFICIENT_PERMISSIONS = 47,
-  BLE_ADAPTER_NOT_AVAILABLE = 48, // last
+  BLE_ADAPTER_NOT_AVAILABLE = 48,
+
+  // Join-by-prefix errors
+  JOIN_NOT_SUPPORTED = 49, // this phone can't join a network by name prefix
+  JOIN_FAILED = 50, // the system refused the join request itself
 }
 
 // Return Interfaces
 export enum PTSessionStatus {
   CONNECTED,
+  /** @deprecated Not returned since 0.5.0: a failed connect throws a PTException instead. */
   CHECK_MANUALLY,
   DISCONNECTED,
 }
@@ -97,6 +102,29 @@ export enum PTLocationAccess {
   GRANTED,
   DENIED,
   NOT_DETERMINED,
+}
+
+// How a join by name prefix ended. The toolkit reports what the OS said and decides nothing.
+export enum PTJoinStatus {
+  JOINED, // the phone is on a network whose name starts with the prefix; see name
+  UNAVAILABLE, // Android: the request ended with onUnavailable (cancel, or nothing found)
+  SYSTEM_ERROR, // iOS: applying the configuration failed; see systemCode
+  LEFT, // the join was ended by leaveNetworkByPrefix or by a new join
+}
+
+export interface PTJoinResult {
+  status: PTJoinStatus;
+  // JOINED: the network's name, when the OS lets it be read.
+  name?: string;
+  // SYSTEM_ERROR: the raw NEHotspotConfigurationError code (for example 7: the user said no).
+  systemCode?: number;
+}
+
+// What the native side answers for a join; the JS wrapper throws PTException on an error.
+export interface PTJoinCallResult {
+  success: boolean;
+  result?: PTJoinResult;
+  error?: number;
 }
 
 export interface PTSearchResult {
@@ -108,23 +136,39 @@ export interface PTSearchResult {
 export interface PTResult {
   success: boolean;
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }
 
 export interface PTProvisionResult {
   success: boolean;
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }
 
 export interface PTSessionResult {
   success: boolean;
   status?: PTSessionStatus;
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }
 
 export interface PTStringResult {
   success: boolean;
   str?: string;
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }
 
 export interface PTBooleanResult {
@@ -137,4 +181,8 @@ export interface PTWifiScanResult {
   success: boolean;
   networks?: PTWifiEntry[];
   error?: number;
+  // With error: the OS error code behind it, when there is one (iOS NSError code, e.g. -1004).
+  systemCode?: number;
+  // With error: the native error message behind it, when there is one.
+  message?: string;
 }

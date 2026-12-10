@@ -50,7 +50,11 @@ enum class PTExtendedError(val code: Int) {
   // General Errors
   ESP_NATIVE_UNKNOWN_ERROR (4),
   ESP_INSUFFICIENT_PERMISSIONS(47),
-  BLE_ADAPTER_NOT_AVAILABLE(48);
+  BLE_ADAPTER_NOT_AVAILABLE(48),
+
+  // Join-by-prefix errors
+  JOIN_NOT_SUPPORTED(49),
+  JOIN_FAILED(50);
   // Convert to numeric types
   fun toInt(): Int = code
   fun toDouble(): Double = code.toDouble()

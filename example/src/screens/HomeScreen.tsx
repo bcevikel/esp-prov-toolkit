@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { ScrollView, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
@@ -14,6 +14,7 @@ type RootStackParamList = {
   LocationPermissions: undefined;
   Utils: undefined;
   SoftapProv: undefined;
+  JoinByPrefix: undefined;
 };
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -22,7 +23,7 @@ export function HomeScreen() {
   const navigation = useNavigation<NavigationProp>();
 
   return (
-    <View style={styles.container}>
+    <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>ESP Provisioning Toolkit</Text>
       <Text style={styles.sectionHeader}>Native API Calls</Text>
       <TouchableOpacity style={styles.button} onPress={() => navigation.navigate('SearchDevices')}>
@@ -56,13 +57,16 @@ export function HomeScreen() {
       <TouchableOpacity style={styles.button} onPress={() => navigation.navigate('SoftapProv')}>
         <Text style={styles.buttonText}>SoftAP Provisioning</Text>
       </TouchableOpacity>
-    </View>
+      <TouchableOpacity style={styles.button} onPress={() => navigation.navigate('JoinByPrefix')}>
+        <Text style={styles.buttonText}>Join by prefix</Text>
+      </TouchableOpacity>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     padding: 16,
     backgroundColor: '#fff',
     alignItems: 'center',

@@ -31,6 +31,9 @@ public protocol HybridEspProvToolkitSpec_protocol: HybridObject {
   func removeLocationStatusCallback(id: Double) throws -> Bool
   func getCurrentLocationStatus() throws -> PTLocationAccess
   func nativeErrorToNumber(error: PTError) throws -> Double
+  func isJoinByPrefixSupported() throws -> Bool
+  func joinNetworkByPrefix(prefix: String) throws -> Promise<PTJoinCallResult>
+  func leaveNetworkByPrefix(prefix: String) throws -> Promise<PTResult>
 }
 
 public extension HybridEspProvToolkitSpec_protocol {

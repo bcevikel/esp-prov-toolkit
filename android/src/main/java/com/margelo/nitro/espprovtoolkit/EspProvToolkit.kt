@@ -13,18 +13,49 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.margelo.nitro.core.Promise
 import com.margelo.nitro.espprovtoolkit.Wrappers
 import android.util.Base64
+import java.util.Collections
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 @DoNotStrip
 class EspProvToolkit : HybridEspProvToolkitSpec() {
   companion object{
     const val TAG = "EspProvToolkit"
-    var devices : MutableMap<String,ESPDevice> = mutableMapOf()
+    // Written and read from different threads.
+    val devices : MutableMap<String,ESPDevice> = ConcurrentHashMap()
+    // Devices whose session opened and was not closed since: the SDK has no such check.
+    private val openSessions: MutableSet<ESPDevice> =
+      Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
+    // How many times each device was disconnected. A connect notes it when it starts: if it
+    // changed by the time the connect ends, a disconnect came in between and wins.
+    private val disconnects: MutableMap<ESPDevice, Int> = Collections.synchronizedMap(WeakHashMap())
+
+    private fun disconnectCount(device: ESPDevice): Int = disconnects[device] ?: 0
+
+    private fun noteDisconnect(device: ESPDevice) {
+      synchronized(disconnects) {
+        disconnects[device] = disconnectCount(device) + 1
+        openSessions.remove(device)
+      }
+    }
+
+    /** Marks the session open unless a disconnect came in since [count]; one step. */
+    private fun openUnlessDisconnected(device: ESPDevice, count: Int): Boolean =
+      synchronized(disconnects) {
+        if (disconnectCount(device) != count) return@synchronized false
+        openSessions.add(device)
+        true
+      }
   }
 
   private var locationHelper: LocationPermissionHelper? = null
 
   private fun storeDevice(device: ESPDevice, key: String){
-    devices[key] = device
+    val old = devices.put(key, device)
+    // A replaced device can't be disconnected from JS any more: release its network callback.
+    if (old != null && old !== device) {
+      Wrappers.releaseSdkWifiCallback(old)
+    }
   }
 
   private fun getDevice(deviceName: String): ESPDevice{
@@ -56,8 +87,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
         // Try to get code from known list of messages
         val errorCode = e.message?.let { PTExtendedError.fromDescription(it) }
         errorCode?.let { return  errorCode }
-        Log.e(TAG,"Unhandled exception forwarded to native layer with desc : ${e.message} ")
-        throw e
+        // An error the toolkit doesn't know: give it a code, instead of rethrowing it without one.
+        Log.e(TAG,"Unknown native error: $e")
+        PTExtendedError.ESP_NATIVE_UNKNOWN_ERROR
       }
     }
   }
@@ -145,9 +177,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
           proofOfPossession,password,username)
         // Store the device in our local store
         storeDevice(device,deviceName)
-        return@async PTResult(true,null)
+        return@async PTResult(true,null, null, null)
       } catch (e : Exception){
-        return@async PTResult(false, handleExceptions(e).toDouble())
+        return@async PTResult(false, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
@@ -182,31 +214,59 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
             result.security.toDouble(),"",0.0)
           jsResults.add(entry)
         }
-        return@async PTWifiScanResult(true,jsResults.toTypedArray(),null)
+        return@async PTWifiScanResult(true,jsResults.toTypedArray(),null, null, null)
       } catch (e : Exception){
-        return@async PTWifiScanResult(false, null, handleExceptions(e).toDouble())
+        return@async PTWifiScanResult(false, null, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
 
   override fun connectToESPDevice(deviceName: String): Promise<PTSessionResult> {
    return Promise.async {
+     val disconnected = PTSessionResult(true, PTSessionStatus.DISCONNECTED, null, null, null)
+     var device: ESPDevice? = null
+     var started = 0
+     // A disconnect during the connect wins: what the connect opened is closed again, and the
+     // connect answers DISCONNECTED, also when it failed meanwhile.
+     val disconnectedSince = { d: ESPDevice -> disconnectCount(d) != started }
      try {
-       val device = getDevice(deviceName)
+       val found = getDevice(deviceName)
+       device = found
+       started = disconnectCount(found)
+       // Closed until this connect succeeds; a failure leaves it closed.
+       openSessions.remove(found)
        // first connect, check, then init session
-       val connStatus = Wrappers.connectEspDevice(device)
+       val connStatus = Wrappers.connectEspDevice(found) { disconnectedSince(found) }
+       if (disconnectedSince(found)) {
+         // The SDK's network callback may have been registered after the disconnect.
+         Wrappers.releaseSdkWifiCallback(found)
+         return@async disconnected
+       }
        if(connStatus == PTSessionStatus.DISCONNECTED){
-         return@async PTSessionResult(true,PTSessionStatus.DISCONNECTED,null)
+         return@async disconnected
        }
        // now init session
-       val sessionStatus = Wrappers.initSessionEspDevice(device)
+       val sessionStatus = Wrappers.initSessionEspDevice(found)
+       if (disconnectedSince(found)) {
+         Wrappers.releaseSdkWifiCallback(found)
+         return@async disconnected
+       }
        if(sessionStatus == PTSessionStatus.DISCONNECTED){
-         return@async PTSessionResult(true, PTSessionStatus.DISCONNECTED,null)
+         return@async disconnected
        }
        // everything OK if we reached here
-       return@async PTSessionResult(true,PTSessionStatus.CONNECTED,null)
+       if (!openUnlessDisconnected(found, started)) {
+         Wrappers.releaseSdkWifiCallback(found)
+         return@async disconnected
+       }
+       return@async PTSessionResult(true,PTSessionStatus.CONNECTED,null, null, null)
      } catch (e : Exception){
-       return@async PTSessionResult(false,null, handleExceptions(e).toDouble())
+       val d = device
+       if (d != null && disconnectedSince(d)) {
+         Wrappers.releaseSdkWifiCallback(d)
+         return@async disconnected
+       }
+       return@async PTSessionResult(false,null, handleExceptions(e).toDouble(), null, e.message)
      }
    }
   }
@@ -214,10 +274,13 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
   override fun disconnectFromESPDevice(deviceName: String): PTResult {
     try {
         val device = getDevice(deviceName)
+        // Also unregisters the SDK's network callback and unbinds the whole process.
+        noteDisconnect(device)
         device.disconnectDevice()
-        return PTResult(true,null)
+        Wrappers.forgetSdkWifiCallback(device)
+        return PTResult(true,null, null, null)
     } catch(e : Exception){
-      return PTResult(false, handleExceptions(e).toDouble())
+      return PTResult(false, handleExceptions(e).toDouble(), null, e.message)
     }
   }
 
@@ -231,9 +294,9 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
       try {
         val device = getDevice(deviceName)
         val result = Wrappers.provisionEspDevice(device,ssid,password)
-        return@async PTProvisionResult(true,null)
+        return@async PTProvisionResult(true,null, null, null)
       } catch (e : Exception){
-        return@async  PTProvisionResult(false, handleExceptions(e).toDouble())
+        return@async  PTProvisionResult(false, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
@@ -241,8 +304,7 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
   override fun isESPDeviceSessionEstablished(deviceName: String): PTBooleanResult {
     try {
       val device = getDevice(deviceName)
-      // This is a workaround - the ios version is similiar doesnt actually check conn
-      val result = device.deviceCapabilities.isNotEmpty()
+      val result = openSessions.contains(device)
       return PTBooleanResult(true,result,null)
     } catch (e : Exception){
       return PTBooleanResult(false,null,handleExceptions(e).toDouble())
@@ -263,7 +325,7 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
           byteData = Base64.decode(data, Base64.DEFAULT)
         } catch (e : Exception){
           return@async PTStringResult(false,null,
-            PTExtendedError.RUNTIME_BAD_BASE64_DATA.toDouble())
+            PTExtendedError.RUNTIME_BAD_BASE64_DATA.toDouble(), null, null)
         }
         // actually send it
         val device = getDevice(deviceName)
@@ -271,21 +333,22 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
         // now try to encode the binary data to base64
         var respBase64 : String? = null
         try {
-          respBase64 = Base64.encodeToString(resp, Base64.DEFAULT)
+          // No line breaks, like iOS.
+          respBase64 = Base64.encodeToString(resp ?: ByteArray(0), Base64.NO_WRAP)
         } catch (e : Exception){
           return@async PTStringResult(false,null,
-            PTExtendedError.RUNTIME_BAD_BASE64_DATA.toDouble())
+            PTExtendedError.RUNTIME_BAD_BASE64_DATA.toDouble(), null, null)
         }
         // return the base64
-        return@async PTStringResult(true,respBase64,null)
+        return@async PTStringResult(true,respBase64,null, null, null)
       } catch (e : Exception){
-        return@async PTStringResult(false,null, handleExceptions(e).toDouble())
+        return@async PTStringResult(false,null, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
 
   override fun getIPv4AddressOfESPDevice(deviceName: String): PTStringResult { // candidate for removal
-    return PTStringResult(false,null,0.0)
+    return PTStringResult(false,null,0.0, null, null)
   }
 
   override fun getCurrentNetworkSSID(): Promise<PTStringResult> {
@@ -295,15 +358,20 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
       try {
         val wifiManager = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val wifiInfo = wifiManager.connectionInfo
-        val ssid = wifiInfo.ssid
+        val ssid = wifiInfo?.ssid
+        // Android answers "<unknown ssid>" when it can't read the name (no Wi-Fi, or no location
+        // permission). Fail with the code iOS uses for the same case.
+        if (ssid == null || ssid == WifiManager.UNKNOWN_SSID) {
+          return@async PTStringResult(false, null, PTExtendedError.RUNTIME_UNKNOWN_ERROR.toDouble(), null, null)
+        }
         val cleanSsid = if (ssid.startsWith("\"") && ssid.endsWith("\"")) {
           ssid.substring(1, ssid.length - 1)
         } else {
           ssid
         }
-        return@async PTStringResult(true, cleanSsid, null)
+        return@async PTStringResult(true, cleanSsid, null, null, null)
       } catch (e: Exception) {
-        return@async PTStringResult(false, null, handleExceptions(e).toDouble())
+        return@async PTStringResult(false, null, handleExceptions(e).toDouble(), null, e.message)
       }
     }
   }
@@ -326,5 +394,34 @@ class EspProvToolkit : HybridEspProvToolkitSpec() {
 
   override fun nativeErrorToNumber(error: PTError): Double {
     return 0.0
+  }
+
+  override fun isJoinByPrefixSupported(): Boolean {
+    return runCatching { PrefixJoin.isSupported(getContext()) }.getOrDefault(false)
+  }
+
+  // Join and leave act here, on the calling thread, before returning: on a thread pool a
+  // leave called after a join could run first, find nothing, and leave the join running.
+  override fun joinNetworkByPrefix(prefix: String): Promise<PTJoinCallResult> {
+    val promise = Promise<PTJoinCallResult>()
+    try {
+      PrefixJoin.start(getContext(), prefix) { result -> promise.resolve(result) }
+    } catch (e: Exception) {
+      Log.e(TAG, "joinNetworkByPrefix failed: $e")
+      promise.resolve(PTJoinCallResult(false, null, PTExtendedError.JOIN_FAILED.toDouble()))
+    }
+    return promise
+  }
+
+  override fun leaveNetworkByPrefix(prefix: String): Promise<PTResult> {
+    val ctx = Wrappers.getContext()
+    val held = PrefixJoin.leave(ctx, prefix)
+    // Answer once the phone is really off the device's network, so the caller's next reading
+    // of the Wi-Fi name can't see it. Nothing to wait for when the join held no network.
+    if (ctx == null || held == null) return Promise.resolved(PTResult(true, null, null, null))
+    return Promise.async {
+      PrefixJoin.waitUntilGone(ctx, held)
+      PTResult(true, null, null, null)
+    }
   }
 }

@@ -26,7 +26,13 @@ data class PTWifiScanResult(
   val networks: Array<PTWifiEntry>?,
   @DoNotStrip
   @Keep
-  val error: Double?
+  val error: Double?,
+  @DoNotStrip
+  @Keep
+  val systemCode: Double?,
+  @DoNotStrip
+  @Keep
+  val message: String?
 ) {
   /* primary constructor */
 
@@ -36,13 +42,17 @@ data class PTWifiScanResult(
     return Objects.deepEquals(this.success, other.success)
       && Objects.deepEquals(this.networks, other.networks)
       && Objects.deepEquals(this.error, other.error)
+      && Objects.deepEquals(this.systemCode, other.systemCode)
+      && Objects.deepEquals(this.message, other.message)
   }
 
   override fun hashCode(): Int {
     return arrayOf<Any?>(
       success,
       networks,
-      error
+      error,
+      systemCode,
+      message
     ).contentDeepHashCode()
   }
 
@@ -54,8 +64,8 @@ data class PTWifiScanResult(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(success: Boolean, networks: Array<PTWifiEntry>?, error: Double?): PTWifiScanResult {
-      return PTWifiScanResult(success, networks, error)
+    private fun fromCpp(success: Boolean, networks: Array<PTWifiEntry>?, error: Double?, systemCode: Double?, message: String?): PTWifiScanResult {
+      return PTWifiScanResult(success, networks, error, systemCode, message)
     }
   }
 }

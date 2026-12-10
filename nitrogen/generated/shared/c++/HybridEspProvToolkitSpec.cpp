@@ -32,6 +32,9 @@ namespace margelo::nitro::espprovtoolkit {
       prototype.registerHybridMethod("removeLocationStatusCallback", &HybridEspProvToolkitSpec::removeLocationStatusCallback);
       prototype.registerHybridMethod("getCurrentLocationStatus", &HybridEspProvToolkitSpec::getCurrentLocationStatus);
       prototype.registerHybridMethod("nativeErrorToNumber", &HybridEspProvToolkitSpec::nativeErrorToNumber);
+      prototype.registerHybridMethod("isJoinByPrefixSupported", &HybridEspProvToolkitSpec::isJoinByPrefixSupported);
+      prototype.registerHybridMethod("joinNetworkByPrefix", &HybridEspProvToolkitSpec::joinNetworkByPrefix);
+      prototype.registerHybridMethod("leaveNetworkByPrefix", &HybridEspProvToolkitSpec::leaveNetworkByPrefix);
     });
   }
 

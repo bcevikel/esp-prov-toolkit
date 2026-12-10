@@ -35,6 +35,12 @@ namespace margelo::nitro::espprovtoolkit { struct PTBooleanResult; }
 namespace margelo::nitro::espprovtoolkit { struct PTStringResult; }
 // Forward declaration of `PTLocationAccess` to properly resolve imports.
 namespace margelo::nitro::espprovtoolkit { enum class PTLocationAccess; }
+// Forward declaration of `PTJoinCallResult` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { struct PTJoinCallResult; }
+// Forward declaration of `PTJoinResult` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { struct PTJoinResult; }
+// Forward declaration of `PTJoinStatus` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { enum class PTJoinStatus; }
 // Forward declaration of `PTError` to properly resolve imports.
 namespace margelo::nitro::espprovtoolkit { enum class PTError; }
 
@@ -71,6 +77,12 @@ namespace margelo::nitro::espprovtoolkit { enum class PTError; }
 #include "JPTStringResult.hpp"
 #include "PTLocationAccess.hpp"
 #include "JPTLocationAccess.hpp"
+#include "PTJoinCallResult.hpp"
+#include "JPTJoinCallResult.hpp"
+#include "PTJoinResult.hpp"
+#include "JPTJoinResult.hpp"
+#include "PTJoinStatus.hpp"
+#include "JPTJoinStatus.hpp"
 #include <functional>
 #include "JFunc_std__shared_ptr_Promise_bool___PTLocationAccess.hpp"
 #include <NitroModules/JNICallable.hpp>
@@ -274,6 +286,43 @@ namespace margelo::nitro::espprovtoolkit {
     static const auto method = _javaPart->javaClassStatic()->getMethod<double(jni::alias_ref<JPTError> /* error */)>("nativeErrorToNumber");
     auto __result = method(_javaPart, JPTError::fromCpp(error));
     return __result;
+  }
+  bool JHybridEspProvToolkitSpec::isJoinByPrefixSupported() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jboolean()>("isJoinByPrefixSupported");
+    auto __result = method(_javaPart);
+    return static_cast<bool>(__result);
+  }
+  std::shared_ptr<Promise<PTJoinCallResult>> JHybridEspProvToolkitSpec::joinNetworkByPrefix(const std::string& prefix) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>(jni::alias_ref<jni::JString> /* prefix */)>("joinNetworkByPrefix");
+    auto __result = method(_javaPart, jni::make_jstring(prefix));
+    return [&]() {
+      auto __promise = Promise<PTJoinCallResult>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& __boxedResult) {
+        auto __result = jni::static_ref_cast<JPTJoinCallResult>(__boxedResult);
+        __promise->resolve(__result->toCpp());
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
+  }
+  std::shared_ptr<Promise<PTResult>> JHybridEspProvToolkitSpec::leaveNetworkByPrefix(const std::string& prefix) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JPromise::javaobject>(jni::alias_ref<jni::JString> /* prefix */)>("leaveNetworkByPrefix");
+    auto __result = method(_javaPart, jni::make_jstring(prefix));
+    return [&]() {
+      auto __promise = Promise<PTResult>::create();
+      __result->cthis()->addOnResolvedListener([=](const jni::alias_ref<jni::JObject>& __boxedResult) {
+        auto __result = jni::static_ref_cast<JPTResult>(__boxedResult);
+        __promise->resolve(__result->toCpp());
+      });
+      __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
+        jni::JniException __jniError(__throwable);
+        __promise->reject(std::make_exception_ptr(__jniError));
+      });
+      return __promise;
+    }();
   }
 
 } // namespace margelo::nitro::espprovtoolkit

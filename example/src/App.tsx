@@ -12,6 +12,7 @@ import { SendDataScreen } from './screens/SendDataScreen';
 import { SearchDevicesScreen } from './screens/SearchDevicesScreen';
 import { UtilsScreen } from './screens/UtilsScreen';
 import { SoftapProvScreen } from './screens/SoftapProvScreen';
+import { JoinByPrefixScreen } from './screens/JoinByPrefixScreen';
 
 export type RootStackParamList = {
   Home: undefined;
@@ -24,6 +25,7 @@ export type RootStackParamList = {
   SearchDevices: undefined;
   Utils: undefined;
   SoftapProv: undefined;
+  JoinByPrefix: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -59,6 +61,7 @@ export default function App() {
           <Stack.Screen name="SearchDevices" component={SearchDevicesScreen} />
           <Stack.Screen name="Utils" component={UtilsScreen} />
           <Stack.Screen name="SoftapProv" component={SoftapProvScreen} />
+          <Stack.Screen name="JoinByPrefix" component={JoinByPrefixScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaView>

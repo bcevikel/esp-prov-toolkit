@@ -1,240 +1,194 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { useLocationPermissions } from './useLocationPermissions';
-import { useSoftAPDevice } from './useSoftAPDevice';
-import { useProvisionDevice } from './useProvisionDevice';
+import type { PTSecurity, PTWifiEntry } from '../EspProvToolkit.types';
+import { getCurrentNetworkSSID } from '../index';
 import {
-  PTError,
-  PTLocationAccess,
-  PTSecurity,
-  PTTransport,
-  type PTWifiEntry,
-} from '../EspProvToolkit.types';
-import { useThrottledCallback } from './useThrottledCallback';
-import { PTException } from '../utils';
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  runSoftapProvisioning,
+  type Credentials,
+  type SoftapFlowOptions,
+  type JoinFallback,
+  type SoftapDeviceName,
+  type SoftapProvisioningState,
+} from '../softap/flow';
+import { createWaiter, type Waiter } from '../softap/waiting';
 
+export type { JoinFallback, SoftapDeviceName, SoftapProvisioningState };
+
+export interface SoftapProvisioningOptions {
+  // The start of the device's network name, e.g. "PROV_".
+  devicePrefix: string;
+  security: PTSecurity;
+  proofOfPossession?: string;
+  username?: string;
+  /** @deprecated Ignored since 0.5.0: the session never joins, and the prefix join only joins open networks. */
+  softAPPassword?: string;
+  // Ask the system to join the device's network first, where the phone can. Default true.
+  joinByPrefix?: boolean;
+  // A join with no answer after this long, counted while the app is active, falls back to
+  // Settings. Default 15000.
+  joinTimeoutMs?: number;
+  // How often the current network is read. Default 3000.
+  pollIntervalMs?: number;
+  // Called once per start when location is denied: the Wi-Fi name can't be read then. Return a
+  // promise that settles once the user has answered your alert: the walk-through waits for it,
+  // and for the app to be in front, before asking the system to join, so its dialog doesn't land
+  // on top of yours.
+  onLocationDenied?: () => void | Promise<void>;
+  // Start on mount. Default true; otherwise call start().
+  autoStart?: boolean;
+}
+
+export interface SoftapProvisioning {
+  state: SoftapProvisioningState;
+  // The phone's current Wi-Fi name, read every pollIntervalMs while the app is active.
+  currentNetwork: string | undefined;
+  // Starts the walk-through, or starts it again from the top: retry, or ask the system again.
+  start(): void;
+  // While choosingNetwork: picks the network whose password comes next; undefined goes back
+  // to the list.
+  chooseNetwork(network: PTWifiEntry | undefined): void;
+  // While a network is chosen: sends it with the password to the device. The password is kept
+  // nowhere.
+  sendPassword(password: string): void;
+  // Stops the walk-through: closes the session, leaves the device's network, and goes to idle.
+  cancel(): void;
+}
+
+const DEFAULT_JOIN_TIMEOUT_MS = 15_000;
+const DEFAULT_POLL_INTERVAL_MS = 3000;
+
+// The phone has one Wi-Fi: a walk-through starts only once the one before has left its
+// network, or that late leave could end the new one's join. Shared by every hook instance.
+let lastRun: Promise<void> = Promise.resolve();
+
+interface Run {
+  controller: AbortController;
+  credentials: Waiter<Credentials>;
+}
+
+/**
+ * Walks through SoftAP provisioning: gets the phone onto the device's network (the system asks
+ * the user, or the user joins it in Settings), opens the session, lists the networks the device
+ * sees, and sends the chosen one with its password. With join by prefix on, the device's network
+ * is left at the end, and on cancel, failure and unmount, whoever joined it.
+ */
 export function useSoftapProvisioning(
-  scanInterval: number,
-  promptTimeoutMs: number = 10000,
-  devicePrefix: string,
-  security: PTSecurity,
-  username?: string,
-  proofOfPossession?: string,
-  softAPPassword?: string,
-  onLocationPermDenied?: () => void,
-  autoStart: boolean = true
-) {
-  type ProvStateType =
-    | 'idle'
-    | 'searching'
-    | 'connecting'
-    | 'connected'
-    | 'provisioning'
-    | 'success'
-    | 'failure';
-  // React States
-  const [provState, setProvState] = useState<ProvStateType>(
-    autoStart ? 'searching' : 'idle'
-  );
-  const [appState, setAppState] = useState<'active' | 'inactive' | 'unknown'>(
-    'unknown'
-  );
-  const [provError, setProvError] = useState<PTError>();
-  const [wifiList, setWifiList] = useState<PTWifiEntry[]>([]);
-  // Custom Hooks
-  const { locationAccess, requestLocationPermission } =
-    useLocationPermissions();
-  const { deviceName, currentNetworkSSID, startScanning, stopScanning } =
-    useSoftAPDevice(scanInterval, devicePrefix);
-  const { connect, disconnect, fetchWifiList, provision } = useProvisionDevice(
-    security,
-    PTTransport.TRANSPORT_SOFTAP
-  );
-  // Throttle the callback to potentially not show the notif multiple times
-  const handleOnPermCallback = useThrottledCallback(
-    onLocationPermDenied ?? (() => {}),
-    promptTimeoutMs
-  );
-  // A general error handler that handles state transitions and code extraction
-  const handleErrors = useCallback(
-    (error: any) => {
-      // first set the state to failure
-      setProvState('failure');
-      // if error has a code, set it
-      if (error instanceof PTException) {
-        setProvError(error.code);
-      }
-      // if not, best we can do is warn it and set a general error
-      else {
-        // if it does not, the best we can do it log it as warning
-        const message = error instanceof Error ? error.message : 'no message';
-        console.warn(
-          `An exception with no code occured with following desc : ${message}`
-        );
-        setProvError(PTError.RUNTIME_UNKNOWN_ERROR);
-      }
-    },
-    [setProvError, setProvState]
-  );
-  // Return Callbacks
-  const start = useCallback(() => {
-    if (provState === 'idle') {
-      setProvState('searching');
-    }
-  }, [provState, setProvState]);
-
-  const provisionDevice = useCallback(
-    async (ssid: string, pwd: string) => {
-      try {
-        if (!deviceName) {
-          throw new PTException(PTError.RUNTIME_UNKNOWN_ERROR);
-        }
-        setProvState('provisioning');
-        await provision(deviceName, ssid, pwd);
-        setProvState('success');
-        disconnect(deviceName);
-      } catch (error) {
-        handleErrors(error);
-      }
-    },
-    [provision, handleErrors, disconnect, deviceName]
+  options: SoftapProvisioningOptions
+): SoftapProvisioning {
+  const [state, setState] = useState<SoftapProvisioningState>({
+    step: 'idle',
+  });
+  // The state as the commands see it; update() sets both.
+  const stateRef = useRef(state);
+  const runRef = useRef<Run | undefined>(undefined);
+  // Options are read when a walk-through starts, so a new callback on each render is fine.
+  const optionsRef = useRef(options);
+  useEffect(() => {
+    optionsRef.current = options;
+  });
+  const currentNetwork = useCurrentNetwork(
+    options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
   );
 
-  const reset = useCallback(() => {
-    setProvState('idle');
-    setProvError(undefined);
-    setWifiList([]);
+  const update = useCallback((next: SoftapProvisioningState) => {
+    stateRef.current = next;
+    setState(next);
   }, []);
 
-  // Handle location permissions
-  useEffect(() => {
-    if (appState !== 'inactive') {
-      // if it is not determined, try asking
-      if (locationAccess === PTLocationAccess.NOT_DETERMINED) {
-        // Introduce a small delay before requesting
-        setTimeout(() => {
-          requestLocationPermission();
-        }, 500);
-      }
-      // if it is denied, call the callback
-      if (locationAccess === PTLocationAccess.DENIED) {
-        handleOnPermCallback();
-      }
-    }
-  }, [
-    locationAccess,
-    requestLocationPermission,
-    handleOnPermCallback,
-    appState,
-  ]);
-
-  // Handle app state changes
-  useEffect(() => {
-    const subs = AppState.addEventListener('change', (nextAppState) => {
-      // excluding unknown, we assume every non-active state to be inactive.
-      if (nextAppState === 'unknown') {
-        setAppState('unknown');
-      } else if (nextAppState === 'active') {
-        setAppState('active');
-      } else {
-        setAppState('inactive');
-      }
-    });
-    // Clean-up
-    return () => {
-      subs.remove();
+  const start = useCallback(() => {
+    runRef.current?.controller.abort();
+    const run: Run = {
+      controller: new AbortController(),
+      credentials: createWaiter(),
     };
-  }, [setAppState]);
-
-  // Handle toggling device name scanning
-  useEffect(() => {
-    // If we are in fg and in search mode, scan
-    if (appState === 'active' && provState === 'searching') {
-      startScanning();
-    }
-    // In any other case - do NOT scan.
-    else {
-      stopScanning();
-    }
-  }, [appState, provState, startScanning, stopScanning]);
-
-  // Handle device name state transition side-effect
-  useEffect(() => {
-    // transition if we find a valid device name & we are searching
-    if (deviceName && provState === 'searching') {
-      setProvState('connecting');
-    }
-  }, [deviceName, provState]);
-
-  // Handle device connection and transition side-effect
-  useEffect(() => {
-    const doAsyncWork = async () => {
-      // try to connect if we are in connecting mode
-      if (provState === 'connecting') {
-        try {
-          // introduce small delay since this transition happens while switching to app
-          await sleep(500);
-          // make sure we still have a valid device name
-          if (!deviceName) {
-            setProvState('failure');
-            setProvError(PTError.ESP_DEVICE_NOT_FOUND);
-            return;
-          }
-          const response = await connect(
-            deviceName,
-            softAPPassword,
-            username,
-            proofOfPossession
-          );
-          // if response isnt valid, fail
-          if (response === 'disconnected') {
-            setProvState('failure');
-            setProvError(PTError.SESSION_NOT_ESTABLISHED);
-            return;
-          }
-          // if it is valid, try to fetch wifi list.
-          const res = await fetchWifiList(deviceName);
-          setWifiList(res);
-          // All went well - transition to connected
-          setProvState('connected');
-        } catch (error) {
-          handleErrors(error);
-        }
-      }
+    runRef.current = run;
+    const { signal } = run.controller;
+    update({ step: 'starting' });
+    const flowOptions = toFlowOptions(optionsRef.current, () =>
+      optionsRef.current.onLocationDenied?.()
+    );
+    const io = {
+      report: (next: SoftapProvisioningState) => {
+        if (!signal.aborted) update(next);
+      },
+      credentials: run.credentials,
     };
-    doAsyncWork();
-  }, [
-    connect,
-    deviceName,
-    fetchWifiList,
-    handleErrors,
-    proofOfPossession,
-    provState,
-    softAPPassword,
-    username,
-  ]);
+    lastRun = lastRun.then(() =>
+      signal.aborted
+        ? undefined
+        : runSoftapProvisioning(flowOptions, io, signal)
+    );
+  }, [update]);
 
-  // Connected state is handled through provisionDevice function
+  const cancel = useCallback(() => {
+    runRef.current?.controller.abort();
+    runRef.current = undefined;
+    update({ step: 'idle' });
+  }, [update]);
 
-  // handle failure state  - by disconnecting
-  useEffect(() => {
-    if (provState === 'failure' && deviceName) {
-      // best effort disconnect
-      try {
-        disconnect(deviceName);
-      } catch (error) {}
+  const chooseNetwork = useCallback(
+    (network: PTWifiEntry | undefined) => {
+      const current = stateRef.current;
+      if (current.step !== 'choosingNetwork') return;
+      update({ ...current, chosen: network });
+    },
+    [update]
+  );
+
+  const sendPassword = useCallback((password: string) => {
+    const current = stateRef.current;
+    if (current.step !== 'choosingNetwork' || current.chosen === undefined) {
+      return;
     }
-  }, [deviceName, provState, disconnect]);
+    runRef.current?.credentials.give({ ssid: current.chosen.ssid, password });
+  }, []);
 
+  useEffect(() => {
+    if (optionsRef.current.autoStart ?? true) start();
+    // Leaving the screen stops the walk-through: the session closes and a joined network is left.
+    return () => runRef.current?.controller.abort();
+  }, [start]);
+
+  return { state, currentNetwork, start, chooseNetwork, sendPassword, cancel };
+}
+
+function toFlowOptions(
+  options: SoftapProvisioningOptions,
+  onLocationDenied: () => void | Promise<void>
+): SoftapFlowOptions {
   return {
-    start,
-    reset,
-    provState,
-    provError,
-    provisionDevice,
-    deviceName,
-    currentNetworkSSID,
-    wifiList,
+    devicePrefix: options.devicePrefix,
+    security: options.security,
+    proofOfPossession: options.proofOfPossession,
+    username: options.username,
+    softAPPassword: options.softAPPassword,
+    joinByPrefix: options.joinByPrefix ?? true,
+    joinTimeoutMs: options.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS,
+    pollIntervalMs: options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
+    onLocationDenied,
   };
+}
+
+// The phone's current Wi-Fi name, read every intervalMs while the app is active; undefined
+// when it can't be read.
+function useCurrentNetwork(intervalMs: number): string | undefined {
+  const [name, setName] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let stopped = false;
+    const read = () => {
+      if (AppState.currentState !== 'active') return;
+      getCurrentNetworkSSID()
+        .catch(() => undefined)
+        .then((next) => {
+          if (!stopped) setName(next);
+        });
+    };
+    read();
+    const timer = setInterval(read, intervalMs);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [intervalMs]);
+  return name;
 }

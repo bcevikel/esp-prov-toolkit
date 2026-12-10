@@ -95,6 +95,9 @@
   "packageManager": "pnpm@10.12.4",
   "jest": {
     "preset": "react-native",
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(\\.pnpm|(jest-)?react-native|@react-native(-community)?)/)"
+    ],
     "modulePathIgnorePatterns": [
       "<rootDir>/example/node_modules",
       "<rootDir>/lib/"

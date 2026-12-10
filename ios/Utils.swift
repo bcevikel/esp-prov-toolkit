@@ -72,26 +72,56 @@ extension ESPTransport{
 }
 
 
-extension PTError {
-  init(from cssError: ESPDeviceCSSError) {
-    self = PTError(rawValue: Int32(cssError.code))!
+/// What a failed call reports: its PTError code, and the OS's own code and message behind it,
+/// so a field report can tell "timed out" (-1001) from "can't reach the device" (-1004).
+struct NativeFailure {
+  let code: Double
+  let systemCode: Double?
+  let message: String?
 
+  /// The SDK's errors and the toolkit's own keep their code; anything else is
+  /// ESP_NATIVE_UNKNOWN_ERROR instead of a rejection without a code.
+  init(_ error: Error) {
+    if let espError = error as? ESPError, espError.code > 0 {
+      code = Double(espError.code)
+    } else {
+      NSLog("EspProvToolkit: unknown native error: %@", String(describing: error))
+      code = Double(PTError.espNativeUnknownError.rawValue)
+    }
+    if let underlying = NativeFailure.underlying(error) as NSError? {
+      systemCode = Double(underlying.code)
+      message = "\(underlying.domain) \(underlying.code): \(underlying.localizedDescription)"
+    } else if let espError = error as? ESPError {
+      systemCode = nil
+      message = espError.description
+    } else {
+      systemCode = nil
+      message = String(describing: error)
+    }
   }
-  
-  init(from sessionError: ESPSessionError){
-    self = PTError(rawValue: Int32(sessionError.code))!
-  }
-  
-  init(from provErr : ESPProvisionError){
-    self = PTError(rawValue : Int32(provErr.code))!
-  }
-  
-  init(from wifiErr : ESPWiFiScanError){
-    self = PTError(rawValue : Int32(wifiErr.code))!
-  }
-  
-  init(from rtimeErr : ESPRuntimeError){
-    self = PTError(rawValue : Int32(rtimeErr.code))!
+
+  /// The OS error inside the SDK's errors that carry one (the transport's URLError, mostly).
+  private static func underlying(_ error: Error) -> Error? {
+    if let sessionError = error as? ESPSessionError {
+      switch sessionError {
+      case .sendDataError(let inner), .versionInfoError(let inner):
+        return inner
+      default:
+        return nil
+      }
+    }
+    if let provisionError = error as? ESPProvisionError {
+      switch provisionError {
+      case .configurationError(let inner), .wifiStatusError(let inner):
+        return inner
+      default:
+        return nil
+      }
+    }
+    if let scanError = error as? ESPWiFiScanError, case .scanRequestError(let inner) = scanError {
+      return inner
+    }
+    return nil
   }
 }
 

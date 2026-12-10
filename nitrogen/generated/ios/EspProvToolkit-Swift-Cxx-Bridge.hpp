@@ -16,6 +16,12 @@ namespace margelo::nitro::espprovtoolkit { struct PTBooleanResult; }
 namespace margelo::nitro::espprovtoolkit { struct PTDeviceResult; }
 // Forward declaration of `PTDevice` to properly resolve imports.
 namespace margelo::nitro::espprovtoolkit { struct PTDevice; }
+// Forward declaration of `PTJoinCallResult` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { struct PTJoinCallResult; }
+// Forward declaration of `PTJoinResult` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { struct PTJoinResult; }
+// Forward declaration of `PTJoinStatus` to properly resolve imports.
+namespace margelo::nitro::espprovtoolkit { enum class PTJoinStatus; }
 // Forward declaration of `PTLocationAccess` to properly resolve imports.
 namespace margelo::nitro::espprovtoolkit { enum class PTLocationAccess; }
 // Forward declaration of `PTProvisionResult` to properly resolve imports.
@@ -48,6 +54,9 @@ namespace EspProvToolkit { class HybridEspProvToolkitSpec_cxx; }
 #include "PTBooleanResult.hpp"
 #include "PTDevice.hpp"
 #include "PTDeviceResult.hpp"
+#include "PTJoinCallResult.hpp"
+#include "PTJoinResult.hpp"
+#include "PTJoinStatus.hpp"
 #include "PTLocationAccess.hpp"
 #include "PTProvisionResult.hpp"
 #include "PTResult.hpp"
@@ -172,6 +181,21 @@ namespace margelo::nitro::espprovtoolkit::bridge::swift {
     return Func_void_std__exception_ptr_Wrapper(std::move(value));
   }
   
+  // pragma MARK: std::optional<std::string>
+  /**
+   * Specialized version of `std::optional<std::string>`.
+   */
+  using std__optional_std__string_ = std::optional<std::string>;
+  inline std::optional<std::string> create_std__optional_std__string_(const std::string& value) noexcept {
+    return std::optional<std::string>(value);
+  }
+  inline bool has_value_std__optional_std__string_(const std::optional<std::string>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::string get_std__optional_std__string_(const std::optional<std::string>& optional) noexcept {
+    return optional.value();
+  }
+  
   // pragma MARK: std::shared_ptr<Promise<PTResult>>
   /**
    * Specialized version of `std::shared_ptr<Promise<PTResult>>`.
@@ -204,21 +228,6 @@ namespace margelo::nitro::espprovtoolkit::bridge::swift {
   Func_void_PTResult create_Func_void_PTResult(void* NON_NULL swiftClosureWrapper) noexcept;
   inline Func_void_PTResult_Wrapper wrap_Func_void_PTResult(Func_void_PTResult value) noexcept {
     return Func_void_PTResult_Wrapper(std::move(value));
-  }
-  
-  // pragma MARK: std::optional<std::string>
-  /**
-   * Specialized version of `std::optional<std::string>`.
-   */
-  using std__optional_std__string_ = std::optional<std::string>;
-  inline std::optional<std::string> create_std__optional_std__string_(const std::string& value) noexcept {
-    return std::optional<std::string>(value);
-  }
-  inline bool has_value_std__optional_std__string_(const std::optional<std::string>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline std::string get_std__optional_std__string_(const std::optional<std::string>& optional) noexcept {
-    return optional.value();
   }
   
   // pragma MARK: std::optional<bool>
@@ -485,6 +494,55 @@ namespace margelo::nitro::espprovtoolkit::bridge::swift {
     return Func_void_bool_Wrapper(std::move(value));
   }
   
+  // pragma MARK: std::optional<PTJoinResult>
+  /**
+   * Specialized version of `std::optional<PTJoinResult>`.
+   */
+  using std__optional_PTJoinResult_ = std::optional<PTJoinResult>;
+  inline std::optional<PTJoinResult> create_std__optional_PTJoinResult_(const PTJoinResult& value) noexcept {
+    return std::optional<PTJoinResult>(value);
+  }
+  inline bool has_value_std__optional_PTJoinResult_(const std::optional<PTJoinResult>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline PTJoinResult get_std__optional_PTJoinResult_(const std::optional<PTJoinResult>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::shared_ptr<Promise<PTJoinCallResult>>
+  /**
+   * Specialized version of `std::shared_ptr<Promise<PTJoinCallResult>>`.
+   */
+  using std__shared_ptr_Promise_PTJoinCallResult__ = std::shared_ptr<Promise<PTJoinCallResult>>;
+  inline std::shared_ptr<Promise<PTJoinCallResult>> create_std__shared_ptr_Promise_PTJoinCallResult__() noexcept {
+    return Promise<PTJoinCallResult>::create();
+  }
+  inline PromiseHolder<PTJoinCallResult> wrap_std__shared_ptr_Promise_PTJoinCallResult__(std::shared_ptr<Promise<PTJoinCallResult>> promise) noexcept {
+    return PromiseHolder<PTJoinCallResult>(std::move(promise));
+  }
+  
+  // pragma MARK: std::function<void(const PTJoinCallResult& /* result */)>
+  /**
+   * Specialized version of `std::function<void(const PTJoinCallResult&)>`.
+   */
+  using Func_void_PTJoinCallResult = std::function<void(const PTJoinCallResult& /* result */)>;
+  /**
+   * Wrapper class for a `std::function<void(const PTJoinCallResult& / * result * /)>`, this can be used from Swift.
+   */
+  class Func_void_PTJoinCallResult_Wrapper final {
+  public:
+    explicit Func_void_PTJoinCallResult_Wrapper(std::function<void(const PTJoinCallResult& /* result */)>&& func): _function(std::make_unique<std::function<void(const PTJoinCallResult& /* result */)>>(std::move(func))) {}
+    inline void call(PTJoinCallResult result) const noexcept {
+      _function->operator()(result);
+    }
+  private:
+    std::unique_ptr<std::function<void(const PTJoinCallResult& /* result */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_PTJoinCallResult create_Func_void_PTJoinCallResult(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_PTJoinCallResult_Wrapper wrap_Func_void_PTJoinCallResult(Func_void_PTJoinCallResult value) noexcept {
+    return Func_void_PTJoinCallResult_Wrapper(std::move(value));
+  }
+  
   // pragma MARK: std::shared_ptr<HybridEspProvToolkitSpec>
   /**
    * Specialized version of `std::shared_ptr<HybridEspProvToolkitSpec>`.
@@ -621,6 +679,15 @@ namespace margelo::nitro::espprovtoolkit::bridge::swift {
   }
   inline Result_PTLocationAccess_ create_Result_PTLocationAccess_(const std::exception_ptr& error) noexcept {
     return Result<PTLocationAccess>::withError(error);
+  }
+  
+  // pragma MARK: Result<std::shared_ptr<Promise<PTJoinCallResult>>>
+  using Result_std__shared_ptr_Promise_PTJoinCallResult___ = Result<std::shared_ptr<Promise<PTJoinCallResult>>>;
+  inline Result_std__shared_ptr_Promise_PTJoinCallResult___ create_Result_std__shared_ptr_Promise_PTJoinCallResult___(const std::shared_ptr<Promise<PTJoinCallResult>>& value) noexcept {
+    return Result<std::shared_ptr<Promise<PTJoinCallResult>>>::withValue(value);
+  }
+  inline Result_std__shared_ptr_Promise_PTJoinCallResult___ create_Result_std__shared_ptr_Promise_PTJoinCallResult___(const std::exception_ptr& error) noexcept {
+    return Result<std::shared_ptr<Promise<PTJoinCallResult>>>::withError(error);
   }
 
 } // namespace margelo::nitro::espprovtoolkit::bridge::swift

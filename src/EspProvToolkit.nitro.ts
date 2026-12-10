@@ -12,6 +12,7 @@ import type {
   PTLocationAccess,
   PTDeviceResult,
   PTError,
+  PTJoinCallResult,
 } from './EspProvToolkit.types';
 
 export interface EspProvToolkit
@@ -72,4 +73,11 @@ export interface EspProvToolkit
   getCurrentLocationStatus(): PTLocationAccess;
 
   nativeErrorToNumber(error: PTError): number;
+
+  // Joining the device's open access point by name prefix: one system prompt for any match.
+  isJoinByPrefixSupported(): boolean;
+
+  joinNetworkByPrefix(prefix: string): Promise<PTJoinCallResult>;
+
+  leaveNetworkByPrefix(prefix: string): Promise<PTResult>;
 }

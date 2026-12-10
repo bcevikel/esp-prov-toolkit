@@ -4,19 +4,98 @@ import SystemConfiguration.CaptiveNetwork
 import NetworkExtension
 
 class EspProvToolkit: HybridEspProvToolkitSpec {
-  // Static dict to store EspDevice instances
+  // Static dict to store EspDevice instances. Calls come in on different threads: always
+  // hold the lock.
   private static var devices : [String : ESPDevice]  = [:];
+  private static let devicesLock = NSLock()
   
   static private func storeDeviceEntry(_ device : ESPDevice, withkey key: String){
-    devices[key] = device;
+    devicesLock.lock()
+    let old = devices.updateValue(device, forKey: key)
+    if let old = old, old !== device {
+      // The replaced device is dropped: its session is no longer ours. Left in the set, a later
+      // object at the same address would read open. Counting a disconnect also keeps a connect
+      // of it still running from marking it open again.
+      openSessions.remove(ObjectIdentifier(old))
+      disconnects[ObjectIdentifier(old), default: 0] += 1
+    }
+    devicesLock.unlock()
+    // A replaced device can't be reached from JS any more: stop its connect's version requests.
+    if let old = old as? SoftAPDevice, old !== device {
+      old.cancelConnect()
+    }
   }
   
   // Due to a force unwrapping in EspProvision, we need to keep track if we are doing BLE Scan,
   // because if you call stop search while you are not searching, it will crash.
   static private var isBLEScanActive : Bool = false;
   
+  // Devices whose session opened and was not closed since. The SDK's own check still says yes
+  // after a SoftAP disconnect (that only removes a Wi-Fi configuration).
+  private static var openSessions = Set<ObjectIdentifier>()
+
+  static private func setSessionOpen(_ device: ESPDevice, _ open: Bool) {
+    devicesLock.lock()
+    if open {
+      openSessions.insert(ObjectIdentifier(device))
+    } else {
+      openSessions.remove(ObjectIdentifier(device))
+    }
+    devicesLock.unlock()
+  }
+
+  static private func isSessionOpen(_ device: ESPDevice) -> Bool {
+    devicesLock.lock()
+    defer { devicesLock.unlock() }
+    return openSessions.contains(ObjectIdentifier(device))
+  }
+
+  // How many times each device was disconnected. A connect notes it when it starts: if it
+  // changed by the time the connect ends, a disconnect came in between and wins.
+  private static var disconnects: [ObjectIdentifier: Int] = [:]
+
+  static private func disconnectCount(_ device: ESPDevice) -> Int {
+    devicesLock.lock()
+    defer { devicesLock.unlock() }
+    return disconnects[ObjectIdentifier(device), default: 0]
+  }
+
+  static private func noteDisconnect(_ device: ESPDevice) {
+    devicesLock.lock()
+    disconnects[ObjectIdentifier(device), default: 0] += 1
+    openSessions.remove(ObjectIdentifier(device))
+    devicesLock.unlock()
+  }
+
+  static private func disconnectedSince(_ device: ESPDevice, _ count: Int) -> Bool {
+    return disconnectCount(device) != count
+  }
+
+  /// Marks the session open unless a disconnect came in since `count`; one step, so a
+  /// disconnect can't land between the check and the mark. False when one did.
+  static private func openUnlessDisconnected(_ device: ESPDevice, since count: Int, open: Bool) -> Bool {
+    devicesLock.lock()
+    defer { devicesLock.unlock() }
+    guard disconnects[ObjectIdentifier(device), default: 0] == count else { return false }
+    if open {
+      openSessions.insert(ObjectIdentifier(device))
+    }
+    return true
+  }
+
+  private static let disconnectedDuringConnect =
+    PTSessionResult(success: true, status: .disconnected, error: nil, systemCode: nil, message: nil)
+
+  static private func isConnected(_ status: ESPSessionStatus) -> Bool {
+    if case .connected = status { return true }
+    return false
+  }
+
   static private func getDeviceEntry(forKey key: String) throws -> ESPDevice{
-    guard let device = devices[key] else {
+    devicesLock.lock()
+    let entry = devices[key]
+    devicesLock.unlock()
+    guard let device = entry else {
       throw ESPRuntimeError.doesNotExistLocally
     }
     return device
@@ -24,9 +103,12 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   
   func searchForESPDevices(devicePrefix: String, transport: PTTransport, security: PTSecurity) throws -> NitroModules.Promise<PTSearchResult> {
     return Promise.async{
+      // Only a BLE search has something to stop: a SoftAP search never creates the SDK's BLE
+      // transport, and stopping without one crashes. The search is over once it answered.
+      let isBLE = transport == .transportBle
+      if isBLE { EspProvToolkit.isBLEScanActive = true }
+      defer { if isBLE { EspProvToolkit.isBLEScanActive = false } }
       do{
-        // activate scan bool
-        EspProvToolkit.isBLEScanActive = true
         // get the devices from the search
         let devices = try await ESPProvisionManager.shared.searchESPDevicesAsync(devicePrefix: devicePrefix,
                                                                                  transport: ESPTransport(from: transport),
@@ -40,25 +122,34 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         
         return PTSearchResult(success: true, deviceNames: deviceNames, error: nil)
         
-      } catch let error as ESPDeviceCSSError {
-        // propagate this error via our return interface
-        return PTSearchResult(success: false, deviceNames: nil, error: Double(PTError(from: error).rawValue))
+      } catch {
+        return PTSearchResult(success: false, deviceNames: nil, error: NativeFailure(error).code)
       }
     }
   }
   
   func stopSearchingForESPDevices() throws {
-    // Make sure we dont cancel while scan is not active
-    guard EspProvToolkit.isBLEScanActive else {
-      ESPProvisionManager.shared.stopESPDevicesSearch()
-      EspProvToolkit.isBLEScanActive = false
-      return
-    }
+    // Make sure we dont cancel while scan is not active: the SDK crashes before any search.
+    guard EspProvToolkit.isBLEScanActive else { return }
+    ESPProvisionManager.shared.stopESPDevicesSearch()
+    EspProvToolkit.isBLEScanActive = false
   }
   
   func createESPDevice(deviceName: String, transport: PTTransport, security: PTSecurity, proofOfPossession: String?, softAPPassword: String?, username: String?) throws -> NitroModules.Promise<PTResult> {
     return Promise.async{
       do{
+        // A SoftAP session never asks iOS to join a network: the phone is already on the
+        // device's network, joined by prefix or by the user in Settings.
+        if transport == .transportSoftap {
+          let device = SoftAPDevice(name: deviceName,
+                                    security: ESPSecurity(from: security),
+                                    transport: .softap,
+                                    proofOfPossession: proofOfPossession,
+                                    username: username,
+                                    softAPPassword: softAPPassword)
+          EspProvToolkit.storeDeviceEntry(device, withkey: deviceName)
+          return PTResult(success: true, error: nil, systemCode: nil, message: nil)
+        }
         let device = try await ESPProvisionManager.shared.createESPDeviceAsync(deviceName: deviceName,
                                                                                transport: ESPTransport(from: transport),
                                                                                security: ESPSecurity(from: security),
@@ -66,10 +157,11 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
                                                                                softAPPassword: softAPPassword,
                                                                                username: username)
         EspProvToolkit.storeDeviceEntry(device, withkey: deviceName)
-        return PTResult(success: true, error: nil)
+        return PTResult(success: true, error: nil, systemCode: nil, message: nil)
         
-      } catch (let error as ESPDeviceCSSError){
-        return PTResult(success: false, error: Double(PTError(from: error).rawValue))
+      } catch {
+        let failure = NativeFailure(error)
+        return PTResult(success: false, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
       
     }
@@ -94,12 +186,11 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         for wifiNetwork in wifiList{
           jsWifiList.append(PTWifiEntry(from : wifiNetwork))
         }
-        return PTWifiScanResult(success: true, networks: jsWifiList, error: nil)
+        return PTWifiScanResult(success: true, networks: jsWifiList, error: nil, systemCode: nil, message: nil)
         
-      } catch (let scanError as ESPWiFiScanError){
-        return PTWifiScanResult(success: false, networks: nil, error: Double(PTError(from: scanError).rawValue))
-      } catch (let rtimeError as ESPRuntimeError){
-        return PTWifiScanResult(success: false, networks: nil, error: Double(PTError(from: rtimeError).rawValue))
+      } catch {
+        let failure = NativeFailure(error)
+        return PTWifiScanResult(success: false, networks: nil, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
       
     }
@@ -107,21 +198,30 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   
   func connectToESPDevice(deviceName: String) throws -> NitroModules.Promise<PTSessionResult> {
     return Promise.async{
+      var device: ESPDevice? = nil
+      var started = 0
       do{
-        let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
-        let sessionStatus = try await device.connectAsync()
-        return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil)
+        let found = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
+        device = found
+        started = EspProvToolkit.disconnectCount(found)
+        // Closed until this connect succeeds; a failure leaves it closed.
+        EspProvToolkit.setSessionOpen(found, false)
+        let sessionStatus = try await found.connectAsync()
+        // A disconnect during the connect wins: close what the connect opened, answer DISCONNECTED.
+        guard EspProvToolkit.openUnlessDisconnected(found, since: started,
+                                                    open: EspProvToolkit.isConnected(sessionStatus)) else {
+          found.disconnect()
+          return EspProvToolkit.disconnectedDuringConnect
+        }
+        return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil, systemCode: nil, message: nil)
         
-      } catch (ESPSessionError.softAPConnectionFailure){
-        // For some reason, the Espressif library throws this error, even if everything is ok
-        // So we have to ignore it and return a dont know status.
-        return PTSessionResult(success: true, status: PTSessionStatus.checkManually, error: nil)
-        
-      } catch(let sessionErr as ESPSessionError){
-        return PTSessionResult(success: false, status: nil, error: Double(PTError(from: sessionErr).rawValue))
-        
-      } catch (let rtimeError as ESPRuntimeError){
-        return PTSessionResult(success: false, status: nil, error: Double(PTError(from: rtimeError).rawValue))
+      } catch {
+        // A connect that fails after a disconnect was asked for answers DISCONNECTED too.
+        if let device = device, EspProvToolkit.disconnectedSince(device, started) {
+          return EspProvToolkit.disconnectedDuringConnect
+        }
+        let failure = NativeFailure(error)
+        return PTSessionResult(success: false, status: nil, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
     }
   }
@@ -129,11 +229,15 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   func disconnectFromESPDevice(deviceName: String) throws -> PTResult {
     do{
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
+      EspProvToolkit.noteDisconnect(device)
+      // A connect still asking for the version stops trying.
+      (device as? SoftAPDevice)?.cancelConnect()
       device.disconnect()
-      return PTResult(success: true, error: nil)
+      return PTResult(success: true, error: nil, systemCode: nil, message: nil)
       
-    } catch(let rtimeError as ESPRuntimeError){
-      return PTResult(success: false, error: Double(PTError(from: rtimeError).rawValue))
+    } catch {
+      let failure = NativeFailure(error)
+      return PTResult(success: false, error: failure.code, systemCode: failure.systemCode, message: failure.message)
     }
   }
   
@@ -142,13 +246,15 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
       do{
         let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
         
+        EspProvToolkit.setSessionOpen(device, false)
         let sessionStatus = try await device.initialiseSessionAsync(sessionPath: nil)
-        return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil)
-      } catch(let sessionError as ESPSessionError){
-        return PTSessionResult(success: false, status: nil, error: Double(PTError(from: sessionError).rawValue))
-      } catch(let rtimeError as ESPRuntimeError){
-        return PTSessionResult(success: false, status: nil, error: Double(PTError(from: rtimeError).rawValue))
-      }    }
+        EspProvToolkit.setSessionOpen(device, EspProvToolkit.isConnected(sessionStatus))
+        return PTSessionResult(success: true, status: PTSessionStatus(from: sessionStatus), error: nil, systemCode: nil, message: nil)
+      } catch {
+        let failure = NativeFailure(error)
+        return PTSessionResult(success: false, status: nil, error: failure.code, systemCode: failure.systemCode, message: failure.message)
+      }
+    }
   }
   
   func provisionESPDevice(deviceName: String, ssid: String, password: String) throws -> NitroModules.Promise<PTProvisionResult> {
@@ -157,22 +263,20 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
         
         _ = try await device.provisionAsync(ssid: ssid, passcode: password)
-        return PTProvisionResult(success: true, error: nil)
+        return PTProvisionResult(success: true, error: nil, systemCode: nil, message: nil)
       }
-      catch(let provError as ESPProvisionError){
-        return PTProvisionResult(success: false, error: Double(PTError(from: provError).rawValue))
-      } catch (let rtimeError as ESPRuntimeError){
-        return PTProvisionResult(success: false, error: Double(PTError(from: rtimeError).rawValue))
+      catch {
+        let failure = NativeFailure(error)
+        return PTProvisionResult(success: false, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
     }
   }
-  // fix this, the return struct is not true
   func isESPDeviceSessionEstablished(deviceName: String) throws -> PTBooleanResult {
     do{
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
-      return PTBooleanResult(success: true, result: device.isSessionEstablished(), error: nil)
-    } catch (let rtimeError as ESPRuntimeError){
-      return PTBooleanResult(success: false, result: nil, error: Double(PTError(from: rtimeError).rawValue))
+      return PTBooleanResult(success: true, result: EspProvToolkit.isSessionOpen(device), error: nil)
+    } catch {
+      return PTBooleanResult(success: false, result: nil, error: NativeFailure(error).code)
     }
   }
   
@@ -187,12 +291,11 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
         // Send it to device and get response
         let response = try await device.sendDataAsync(path: path, data: decodedData)
         let resp_base64 = response.base64EncodedString()
-        return PTStringResult(success: true, str: resp_base64, error: nil)
+        return PTStringResult(success: true, str: resp_base64, error: nil, systemCode: nil, message: nil)
 
-      } catch (let sessionError as ESPSessionError){
-        return PTStringResult(success: false, str: nil, error: Double(PTError(from : sessionError).rawValue))
-      } catch (let rtimeError as ESPRuntimeError){
-        return PTStringResult(success: false, str: nil, error: Double(PTError(from: rtimeError).rawValue))
+      } catch {
+        let failure = NativeFailure(error)
+        return PTStringResult(success: false, str: nil, error: failure.code, systemCode: failure.systemCode, message: failure.message)
       }
     }
   }
@@ -200,9 +303,9 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   func getIPv4AddressOfESPDevice(deviceName: String) throws -> PTStringResult {
     do{
       let device = try EspProvToolkit.getDeviceEntry(forKey: deviceName)
-      return PTStringResult(success: true, str: device.wifiConnectedIp4Addr(), error: nil)
+      return PTStringResult(success: true, str: device.wifiConnectedIp4Addr(), error: nil, systemCode: nil, message: nil)
     } catch {
-      return PTStringResult(success: false, str: nil, error: Double(PTError.runtimeUnknownError.rawValue))
+      return PTStringResult(success: false, str: nil, error: Double(PTError.runtimeUnknownError.rawValue), systemCode: nil, message: nil)
     }
   }
   
@@ -210,9 +313,9 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
       return Promise.async {
           let network = await NEHotspotNetwork.fetchCurrent()
           if let ssid = network?.ssid {
-              return PTStringResult(success: true, str: ssid, error: nil)
+              return PTStringResult(success: true, str: ssid, error: nil, systemCode: nil, message: nil)
           }
-          return PTStringResult(success: false, str: nil, error: Double(PTError.runtimeUnknownError.rawValue))
+          return PTStringResult(success: false, str: nil, error: Double(PTError.runtimeUnknownError.rawValue), systemCode: nil, message: nil)
       }
   }
   
@@ -235,6 +338,31 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
   }
   
   
+  func isJoinByPrefixSupported() throws -> Bool {
+    return PrefixJoin.isSupported
+  }
+
+  // Join and leave queue their work on the main queue here, before returning, so they act in
+  // the order JS called them: inside a Task, a leave called after a join could run first.
+  func joinNetworkByPrefix(prefix: String) throws -> Promise<PTJoinCallResult> {
+    let promise = Promise<PTJoinCallResult>()
+    DispatchQueue.main.async {
+      PrefixJoin.shared.start(prefix: prefix) { result in
+        promise.resolve(withResult: result)
+      }
+    }
+    return promise
+  }
+
+  // Answers once the phone is off the device's network (at most 3 s), not when iOS was asked.
+  func leaveNetworkByPrefix(prefix: String) throws -> Promise<PTResult> {
+    let promise = Promise<PTResult>()
+    PrefixJoin.shared.leave(prefix: prefix) {
+      promise.resolve(withResult: PTResult(success: true, error: nil, systemCode: nil, message: nil))
+    }
+    return promise
+  }
+
   func getCurrentLocationStatus() throws -> PTLocationAccess {
     return LocationHelper.shared.getCurrentLocationAcces()
   }
@@ -260,7 +388,7 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
           name: device.name,
           security: PTSecurity(from: device.security),
           transport: PTTransport(from: device.transport),
-          connected: device.isSessionEstablished(),
+          connected: EspProvToolkit.isSessionOpen(device),
           username: device.username,
           versionInfo: versionStr,
           capabilities: device.capabilities,

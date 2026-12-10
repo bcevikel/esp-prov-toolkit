@@ -23,6 +23,8 @@ import com.espressif.provisioning.listeners.WiFiScanListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.ArrayList
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -56,6 +58,26 @@ class Wrappers {
 
     interface EventListener{
        fun onEvent(event : DeviceConnectionEvent)
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Devices whose connectWiFiDevice() registered an SDK network callback that is still
+    // registered. The SDK keeps a reference only to the last one, and only its
+    // disconnectDevice() unregisters it; Android refuses callbacks after about 100.
+    private val sdkWifiCallbacks: MutableSet<ESPDevice> =
+      Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
+
+    /** Unregisters the device's SDK network callback, if it has one (this also unbinds). */
+    fun releaseSdkWifiCallback(device: ESPDevice) {
+      if (sdkWifiCallbacks.remove(device)) {
+        device.disconnectDevice()
+      }
+    }
+
+    /** The device was disconnected through the SDK, which unregistered its callback. */
+    fun forgetSdkWifiCallback(device: ESPDevice) {
+      sdkWifiCallbacks.remove(device)
     }
 
     @RequiresPermission(allOf = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.BLUETOOTH_ADMIN, Manifest.permission.BLUETOOTH])
@@ -283,22 +305,47 @@ class Wrappers {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun connectEspDevice(espDevice: ESPDevice): PTSessionStatus
+    /** [cancelled] says a disconnect came in since the connect started: then nothing starts. */
+    suspend fun connectEspDevice(espDevice: ESPDevice, cancelled: () -> Boolean = { false }): PTSessionStatus
     = suspendCancellableCoroutine  { continuation ->
 
+      val isSoftAP = espDevice.transportType == ESPConstants.TransportType.TRANSPORT_SOFTAP
+      // Events come on the bus's threads, the fallback below on main: settle only once.
+      val settled = AtomicBoolean(false)
       // Callback Object set up
       val connListener = object : EventListener {
         @Subscribe(threadMode = ThreadMode.ASYNC)
         override fun onEvent(event: DeviceConnectionEvent) {
+          // The bus carries every device's events: skip another device's late answer.
+          if (isSoftAP && !SoftApConnectionEvents.isFor(espDevice, event)) {
+            Log.d(TAG, "connection event ${event.eventType} of another device: ignored")
+            if (event.eventType == ESPConstants.EVENT_DEVICE_CONNECTION_FAILED) {
+              // Unless it was this device's own last failure, under an SDK that tries fewer times.
+              val triesAtEvent = SoftApConnectionEvents.tries(espDevice)
+              mainHandler.postDelayed({
+                if (SoftApConnectionEvents.stoppedTrying(espDevice, triesAtEvent) &&
+                  continuation.isActive && !settled.getAndSet(true)) {
+                  Log.w(TAG, "device stopped trying at $triesAtEvent tries: connection failed")
+                  EventBus.getDefault().unregister(this)
+                  continuation.resumeWithException(PTException(PTExtendedError.SOFTAP_CONNECTION_FAILURE))
+                }
+              }, SoftApConnectionEvents.RECHECK_MS)
+            }
+            return
+          }
           // Make sure cont is still active and not resumed earlier
-          if(continuation.isActive){
+          if(continuation.isActive && !settled.getAndSet(true)){
             // clean up the event registry
             EventBus.getDefault().unregister(this)
             // dispatch and return
             when(event.eventType){
               ESPConstants.EVENT_DEVICE_CONNECTED-> continuation.resume(PTSessionStatus.CONNECTED)
               ESPConstants.EVENT_DEVICE_DISCONNECTED -> continuation.resume(PTSessionStatus.DISCONNECTED)
-              else ->  continuation.resume(PTSessionStatus.CHECK_MANUALLY)
+              // EVENT_DEVICE_CONNECTION_FAILED: a failure, not "check manually". For SoftAP the
+              // device never answered its version request, so a session can't be set up.
+              else -> continuation.resumeWithException(PTException(
+                if (isSoftAP) PTExtendedError.SOFTAP_CONNECTION_FAILURE
+                else PTExtendedError.BLE_FAILED_TO_CONNECT))
             }
           }
         }
@@ -312,20 +359,47 @@ class Wrappers {
 
       // Launch on Main dispatcher since ESP operations require the main thread
       CoroutineScope(Dispatchers.Main).launch {
+        // A disconnect landed before this block ran: don't register an SDK network callback
+        // that nothing would unregister, and that could bind the process to the next Wi-Fi.
+        if (cancelled()) {
+          if (continuation.isActive) continuation.resume(PTSessionStatus.DISCONNECTED)
+          return@launch
+        }
         try {
-          espDevice.connectToDevice()
-          EventBus.getDefault().register(connListener)
+          if (isSoftAP) {
+            // A SoftAP session never asks Android to join a network: the phone is already on the
+            // device's network (joined by prefix, or by the user in Settings). connectWiFiDevice()
+            // only asks the device for its version.
+            // Each call registers a new SDK network callback: release this device's last one.
+            releaseSdkWifiCallback(espDevice)
+            // The SDK's disconnect unbinds the process; bind it again to a network joined by prefix.
+            getContext()?.let { PrefixJoin.rebind(it) }
+            SoftApConnectionEvents.prepare(espDevice)
+            // Listen first: it can post without waiting.
+            EventBus.getDefault().register(connListener)
+            sdkWifiCallbacks.add(espDevice)
+            espDevice.connectWiFiDevice()
+          } else {
+            espDevice.connectToDevice()
+            EventBus.getDefault().register(connListener)
+          }
         } catch (e: Exception) {
-          // Handle any exceptions during the start of scanning
-          if (continuation.isActive) {
+          // The listener would otherwise stay registered and wake on the next attempt's event.
+          EventBus.getDefault().unregister(connListener)
+          if (continuation.isActive && !settled.getAndSet(true)) {
             continuation.resumeWithException(e)
           }
         }
       }
     }
 
-    suspend fun initSessionEspDevice(espDevice: ESPDevice): PTSessionStatus
-      = suspendCancellableCoroutine  { continuation ->
+    suspend fun initSessionEspDevice(espDevice: ESPDevice): PTSessionStatus {
+      // The SDK parses the version info without a null check, which crashed with a raw Java
+      // error and no code. Without version info there is no session to set up.
+      if (espDevice.versionInfo.isNullOrEmpty()) {
+        throw PTException(PTExtendedError.SESSION_VERSION_INFO_ERROR)
+      }
+      return suspendCancellableCoroutine  { continuation ->
 
         // Set up the callback object
         val respListener = object : ResponseListener{
@@ -344,14 +418,15 @@ class Wrappers {
           }
         }
 
-      // Launch on Main dispatcher since ESP operations require the main thread
-      CoroutineScope(Dispatchers.Main).launch {
-        try {
-          espDevice.initSession(respListener)
-        } catch (e: Exception) {
-          // Handle any exceptions during the start of scanning
-          if (continuation.isActive) {
-            continuation.resumeWithException(e)
+        // Launch on Main dispatcher since ESP operations require the main thread
+        CoroutineScope(Dispatchers.Main).launch {
+          try {
+            espDevice.initSession(respListener)
+          } catch (e: Exception) {
+            // Handle any exceptions during the start of scanning
+            if (continuation.isActive) {
+              continuation.resumeWithException(e)
+            }
           }
         }
       }
@@ -454,14 +529,15 @@ class Wrappers {
       val respListener = object : ResponseListener{
         override fun onSuccess(returnData: ByteArray?) {
           if(continuation.isActive){
-            continuation.resume(data)
+            // The device's reply, not the bytes we sent.
+            continuation.resume(returnData)
           }
         }
 
         override fun onFailure(e: java.lang.Exception?) {
           if(continuation.isActive){
             // Throw our custom type by checking against known error messages
-            e?.let { continuation.resumeWithException(it) }
+            continuation.resumeWithException(e ?: PTException(PTExtendedError.SESSION_SEND_DATA_ERROR))
           }
         }
       }

@@ -78,22 +78,47 @@ export function getErrorDescription(errorCode: PTError): string {
       return 'Insufficient permissions for this operation.';
     case PTError.BLE_ADAPTER_NOT_AVAILABLE:
       return 'Bluetooth adapter of device is not available.';
+    case PTError.JOIN_NOT_SUPPORTED:
+      return 'Joining a network by name prefix is not supported on this phone.';
+    case PTError.JOIN_FAILED:
+      return 'The system refused the request to join a network.';
     default:
       return 'Unknown error';
   }
 }
 
+// The native side's details behind an error, when it has them.
+export interface PTErrorDetails {
+  // The OS's own error code (iOS: the NSError code, for example -1001 timed out, -1004 can't connect).
+  systemCode?: number;
+  // The native error's message.
+  message?: string;
+}
+
 export class PTException extends Error {
   code: PTError;
   description: string;
+  systemCode?: number;
+  nativeMessage?: string;
 
-  constructor(errorCode: PTError) {
+  constructor(errorCode: PTError, details: PTErrorDetails = {}) {
     const description = getErrorDescription(errorCode);
+    const native = [
+      details.systemCode !== undefined
+        ? `system code ${details.systemCode}`
+        : '',
+      details.message ?? '',
+    ]
+      .filter((part) => part !== '')
+      .join(', ');
     super(
-      `Native PT call failed with code ${errorCode} and with following desc: ${description}`
+      `Native PT call failed with code ${errorCode} and with following desc: ${description}` +
+        (native !== '' ? ` (${native})` : '')
     );
     this.code = errorCode;
     this.description = description;
+    this.systemCode = details.systemCode;
+    this.nativeMessage = details.message;
     this.name = 'PTException';
     Object.setPrototypeOf(this, PTException.prototype);
   }

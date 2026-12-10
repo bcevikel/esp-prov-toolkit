@@ -6,21 +6,38 @@ import {
   PTSessionStatus,
   PTError,
   PTLocationAccess,
+  PTJoinStatus,
 } from './EspProvToolkit.types';
-import type { PTDevice, PTWifiEntry } from './EspProvToolkit.types';
+import type {
+  PTDevice,
+  PTWifiEntry,
+  PTJoinResult,
+} from './EspProvToolkit.types';
 import { PTException } from './utils';
 import { useLocationPermissions } from './hooks/useLocationPermissions';
 
 const EspProvToolkitHybridObject =
   NitroModules.createHybridObject<EspProvToolkit>('EspProvToolkit');
 
-async function handleError<T>(
-  promise: Promise<{ success: boolean; error?: number } & T>
-): Promise<T> {
-  const result = await promise;
+interface NativeAnswer {
+  success: boolean;
+  error?: number;
+  systemCode?: number;
+  message?: string;
+}
+
+function throwIfFailed(result: NativeAnswer): void {
   if (!result.success && result.error) {
-    throw new PTException(result.error as PTError);
+    throw new PTException(result.error as PTError, {
+      systemCode: result.systemCode,
+      message: result.message,
+    });
   }
+}
+
+async function handleError<T>(promise: Promise<NativeAnswer & T>): Promise<T> {
+  const result = await promise;
+  throwIfFailed(result);
   return result as T;
 }
 
@@ -43,6 +60,12 @@ export function stopSearchingForESPDevices(): void {
   EspProvToolkitHybridObject.stopSearchingForESPDevices();
 }
 
+/**
+ * Creates (or replaces) the device the other calls refer to by name.
+ * `softAPPassword` is ignored since 0.5.0: the session never joins the device's
+ * network, and joinNetworkByPrefix() only joins open networks. Join a device whose
+ * network has a password in Settings.
+ */
 export async function createESPDevice(
   deviceName: string,
   transport: PTTransport,
@@ -95,10 +118,7 @@ export async function connectToESPDevice(
 }
 
 export function disconnectFromESPDevice(deviceName: string): void {
-  const result = EspProvToolkitHybridObject.disconnectFromESPDevice(deviceName);
-  if (!result.success && result.error) {
-    throw new PTException(result.error);
-  }
+  throwIfFailed(EspProvToolkitHybridObject.disconnectFromESPDevice(deviceName));
 }
 
 export async function provisionESPDevice(
@@ -167,15 +187,69 @@ export function getCurrentLocationStatus(): PTLocationAccess {
   return EspProvToolkitHybridObject.getCurrentLocationStatus();
 }
 
+/**
+ * Whether this phone can join a network by name prefix: iOS (not the simulator),
+ * and Android 10 and newer, except phones that keep two Wi-Fi connections at once.
+ */
+export function isJoinByPrefixSupported(): boolean {
+  return EspProvToolkitHybridObject.isJoinByPrefixSupported();
+}
+
+/**
+ * Asks the system to join any network whose name starts with `prefix`, and
+ * resolves with what the OS answered. It never retries and has no timeout:
+ * the caller decides both, and ends a join it no longer wants with
+ * leaveNetworkByPrefix. A new join first ends a pending one, which resolves
+ * LEFT.
+ *
+ * Throws PTException JOIN_NOT_SUPPORTED where isJoinByPrefixSupported() is
+ * false, and JOIN_FAILED when the system refuses the request itself.
+ */
+export async function joinNetworkByPrefix(
+  prefix: string
+): Promise<PTJoinResult> {
+  const answer = await handleError(
+    EspProvToolkitHybridObject.joinNetworkByPrefix(prefix)
+  );
+  return answer.result!;
+}
+
+/**
+ * Ends a join by prefix: a pending join resolves LEFT. iOS removes every Wi-Fi
+ * configuration this app added whose name starts with `prefix`; Android
+ * withdraws the request and unbinds the app from the network. Safe to call
+ * with nothing joined.
+ *
+ * When the app had the phone on a matching network, it answers once the phone
+ * is off it (at most 3 s), so a reading of the Wi-Fi name right after it doesn't
+ * see the device any more.
+ */
+export async function leaveNetworkByPrefix(prefix: string): Promise<void> {
+  await handleError(EspProvToolkitHybridObject.leaveNetworkByPrefix(prefix));
+}
+
 // Export enums as values
-export { PTSecurity, PTTransport, PTSessionStatus, PTLocationAccess, PTError };
+export {
+  PTSecurity,
+  PTTransport,
+  PTSessionStatus,
+  PTLocationAccess,
+  PTError,
+  PTJoinStatus,
+};
 
 // Export types
-export type { PTWifiEntry, PTDevice };
+export type { PTWifiEntry, PTDevice, PTJoinResult };
 
 // export hooks
 export { useLocationPermissions };
-export { useSoftAPDevice } from './hooks/useSoftAPDevice';
-export { useProvisionDevice } from './hooks/useProvisionDevice';
 export { useSoftapProvisioning } from './hooks/useSoftapProvisioning';
-export { getErrorDescription } from './utils';
+export type {
+  JoinFallback,
+  SoftapDeviceName,
+  SoftapProvisioning,
+  SoftapProvisioningOptions,
+  SoftapProvisioningState,
+} from './hooks/useSoftapProvisioning';
+export { getErrorDescription, PTException } from './utils';
+export type { PTErrorDetails } from './utils';

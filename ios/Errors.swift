@@ -45,9 +45,10 @@ import ESPProvision
               return 42
           case .badBase64Data:
               return 43
-          case .operationtimedOut:
-              return 44
+          // The same codes as PTError: RUNTIME_UNKNOWN_ERROR is 44, PROV_TIMED_OUT_ERROR 45.
           case .unknownError:
+              return 44
+          case .operationtimedOut:
               return 45
           }
       }
