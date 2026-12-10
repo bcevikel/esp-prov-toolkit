@@ -342,17 +342,25 @@ class EspProvToolkit: HybridEspProvToolkitSpec {
     return PrefixJoin.isSupported
   }
 
+  // Join and leave queue their work on the main queue here, before returning, so they act in
+  // the order JS called them: inside a Task, a leave called after a join could run first.
   func joinNetworkByPrefix(prefix: String) throws -> Promise<PTJoinCallResult> {
-    return Promise.async {
-      return await PrefixJoin.shared.join(prefix: prefix)
+    let promise = Promise<PTJoinCallResult>()
+    DispatchQueue.main.async {
+      PrefixJoin.shared.start(prefix: prefix) { result in
+        promise.resolve(withResult: result)
+      }
     }
+    return promise
   }
 
+  // Answers once the phone is off the device's network (at most 3 s), not when iOS was asked.
   func leaveNetworkByPrefix(prefix: String) throws -> Promise<PTResult> {
-    return Promise.async {
-      await PrefixJoin.shared.leave(prefix: prefix)
-      return PTResult(success: true, error: nil, systemCode: nil, message: nil)
+    let promise = Promise<PTResult>()
+    PrefixJoin.shared.leave(prefix: prefix) {
+      promise.resolve(withResult: PTResult(success: true, error: nil, systemCode: nil, message: nil))
     }
+    return promise
   }
 
   func getCurrentLocationStatus() throws -> PTLocationAccess {
